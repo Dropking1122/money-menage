@@ -1,0 +1,193 @@
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+use crate::auth::{AppState, AuthUser};
+use crate::error::{AppError, AppResult};
+use crate::ledger;
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Bill {
+    pub id: Uuid,
+    pub name: String,
+    pub amount: Decimal,
+    pub due_date: NaiveDate,
+    pub status: String,
+    pub wallet_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> AppResult<Json<Vec<Bill>>> {
+    let status = q.get("status").filter(|v| !v.is_empty()).cloned();
+    let rows = sqlx::query_as::<_, Bill>(
+        "select id, name, amount, due_date, status, wallet_id, category_id, notes, created_at
+         from bills where family_id = $1 and ($2::text is null or status = $2)
+         order by due_date",
+    )
+    .bind(user.family_id)
+    .bind(status)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Deserialize)]
+pub struct BillInput {
+    pub name: String,
+    pub amount: Decimal,
+    pub due_date: NaiveDate,
+    pub wallet_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+    pub notes: Option<String>,
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(input): Json<BillInput>,
+) -> AppResult<Json<Bill>> {
+    if input.name.trim().is_empty() || input.amount <= Decimal::ZERO {
+        return Err(AppError::BadRequest("name and positive amount required".into()));
+    }
+    let row = sqlx::query_as::<_, Bill>(
+        "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes)
+         values ($1,$2,$3,$4,$5,$6,$7)
+         returning id, name, amount, due_date, status, wallet_id, category_id, notes, created_at",
+    )
+    .bind(user.family_id)
+    .bind(input.name.trim())
+    .bind(input.amount)
+    .bind(input.due_date)
+    .bind(input.wallet_id)
+    .bind(input.category_id)
+    .bind(input.notes)
+    .fetch_one(&state.pool)
+    .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.create", "bill", Some(row.id), json!({})).await;
+    Ok(Json(row))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<BillInput>,
+) -> AppResult<Json<Bill>> {
+    let row = sqlx::query_as::<_, Bill>(
+        "update bills set name = $1, amount = $2, due_date = $3, wallet_id = $4, category_id = $5,
+            notes = $6, updated_at = now()
+         where id = $7 and family_id = $8
+         returning id, name, amount, due_date, status, wallet_id, category_id, notes, created_at",
+    )
+    .bind(input.name.trim())
+    .bind(input.amount)
+    .bind(input.due_date)
+    .bind(input.wallet_id)
+    .bind(input.category_id)
+    .bind(input.notes)
+    .bind(id)
+    .bind(user.family_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("bill not found".into()))?;
+    Ok(Json(row))
+}
+
+#[derive(Deserialize)]
+pub struct PayInput {
+    pub wallet_id: Uuid,
+    pub paid_date: Option<NaiveDate>,
+}
+
+pub async fn pay(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<PayInput>,
+) -> AppResult<Json<Value>> {
+    let bill = sqlx::query_as::<_, Bill>(
+        "select id, name, amount, due_date, status, wallet_id, category_id, notes, created_at
+         from bills where id = $1 and family_id = $2",
+    )
+    .bind(id)
+    .bind(user.family_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("bill not found".into()))?;
+    if bill.status == "paid" {
+        return Err(AppError::Conflict("bill already paid".into()));
+    }
+    let date = input.paid_date.unwrap_or_else(|| Utc::now().date_naive());
+    let mut tx = state.pool.begin().await?;
+    let tx_id: Uuid = sqlx::query_scalar(
+        "insert into transactions (family_id, wallet_id, category_id, created_by, transaction_type, amount,
+            transaction_date, description, status)
+         values ($1,$2,$3,$4,'expense',$5,$6,$7,'posted') returning id",
+    )
+    .bind(user.family_id)
+    .bind(input.wallet_id)
+    .bind(bill.category_id)
+    .bind(user.user_id)
+    .bind(bill.amount)
+    .bind(date)
+    .bind(format!("Pembayaran tagihan: {}", bill.name))
+    .fetch_one(&mut *tx)
+    .await?;
+    ledger::post(
+        &mut tx,
+        user.family_id,
+        tx_id,
+        "expense",
+        input.wallet_id,
+        None,
+        bill.category_id,
+        bill.amount,
+        date,
+    )
+    .await?;
+    sqlx::query("insert into bill_payments (bill_id, amount, transaction_id) values ($1,$2,$3)")
+        .bind(id)
+        .bind(bill.amount)
+        .bind(tx_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("update bills set status = 'paid', updated_at = now() where id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.pay", "bill", Some(id), json!({"transaction_id": tx_id})).await;
+    Ok(Json(json!({"ok": true, "transaction_id": tx_id})))
+}
+
+pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+    let paid: Option<String> = sqlx::query_scalar("select status from bills where id = $1 and family_id = $2")
+        .bind(id)
+        .bind(user.family_id)
+        .fetch_optional(&state.pool)
+        .await?;
+    match paid.as_deref() {
+        None => return Err(AppError::NotFound("bill not found".into())),
+        Some("paid") => {
+            return Err(AppError::Conflict("paid bill cannot be deleted".into()));
+        }
+        _ => {}
+    }
+    sqlx::query("delete from bills where id = $1 and family_id = $2")
+        .bind(id)
+        .bind(user.family_id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(json!({"ok": true})))
+}

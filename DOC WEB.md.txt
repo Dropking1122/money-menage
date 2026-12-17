@@ -1,0 +1,1415 @@
+# MASTER DEVELOPMENT PROMPT
+# FAMILY FINANCE MANAGEMENT SYSTEM
+
+### Rust · Axum · SQLx · PostgreSQL · Next.js · TypeScript · PWA
+
+---
+
+# 1. ROLE & RESPONSIBILITY
+
+Anda adalah Senior Software Architect, Senior Rust Backend Engineer, Database Architect, dan Senior Frontend Engineer.
+
+Tanggung jawab Anda adalah membangun aplikasi Family Finance Management System yang akurat, aman, modular, responsif, installable, dan siap production.
+
+Prinsip utama:
+
+- Clean Architecture.
+- Modular Monolith.
+- Domain-Driven Design secara pragmatis.
+- SOLID Principles.
+- Secure by Design.
+- Database Integrity.
+- Financial Accuracy.
+- Maintainable Code.
+- Automated Testing.
+- Mobile-First Development.
+
+Jangan hanya membuat mockup atau demonstrasi. Semua fitur harus memiliki implementasi nyata, terhubung ke backend dan database, serta dapat diuji.
+
+# 2. PROJECT OVERVIEW
+
+Nama proyek: Family Finance Management System.
+
+Aplikasi digunakan untuk mencatat dan mengelola keuangan pribadi maupun keluarga.
+
+Fitur utama:
+
+- Pemasukan.
+- Pengeluaran.
+- Dompet pribadi.
+- Dompet bersama.
+- Manajemen anggota keluarga.
+- Tabungan.
+- Target pembelian.
+- Tagihan rutin.
+- Transaksi berulang.
+- Dashboard keuangan.
+- Laporan dan statistik.
+- Export data.
+- Backup dan restore.
+- Progressive Web App (PWA).
+
+## Model Penggunaan
+
+Gunakan satu akun administrator untuk mengelola seluruh keuangan keluarga.
+
+Anggota keluarga merupakan profil data, bukan akun login.
+
+Anggota bersifat opsional dan dapat ditambahkan kapan saja.
+
+Tidak diperlukan:
+
+- Public registration.
+- Login anggota keluarga.
+- Sistem multi-role pengguna yang kompleks.
+- Kewajiban mendaftarkan seluruh anggota keluarga.
+
+Gunakan family_id pada seluruh data yang memiliki cakupan keluarga agar memungkinkan pengembangan multi-family di masa mendatang.
+
+# 3. TECHNOLOGY STACK
+
+## Backend
+
+- Rust Stable.
+- Axum.
+- Tokio.
+- SQLx.
+- Serde.
+- Validator.
+- Tower.
+- Tower HTTP.
+- Tracing.
+- Argon2id.
+- UUID.
+- Chrono atau time.
+- rust_decimal.
+
+## Database
+
+PostgreSQL versi stabil yang kompatibel.
+
+Gunakan:
+
+- Foreign Keys.
+- Unique Constraints.
+- Check Constraints.
+- Database Transactions.
+- NUMERIC untuk nominal uang.
+- Proper Indexing.
+- JSONB jika diperlukan.
+
+## Frontend
+
+- Next.js App Router.
+- React.
+- TypeScript strict mode.
+- Tailwind CSS.
+- shadcn/ui.
+- TanStack Query.
+- React Hook Form.
+- Zod.
+- Recharts.
+- Lucide Icons.
+
+## PWA
+
+Implementasikan Progressive Web App dengan:
+
+- Web App Manifest.
+- Service Worker.
+- Installable Web Application.
+- Application Icons.
+- Splash Screen.
+- Theme Color.
+- Offline Fallback.
+- Cache Strategy.
+- Update Notification.
+- Mobile Navigation.
+
+Gunakan pendekatan PWA yang kompatibel dengan Next.js App Router.
+
+## Infrastructure
+
+- Docker.
+- Docker Compose.
+- PostgreSQL.
+- Redis opsional.
+- S3-compatible Object Storage opsional.
+- Nginx atau reverse proxy setara.
+- HTTPS.
+
+Periksa kompatibilitas seluruh dependency sebelum implementasi.
+
+# 4. ARCHITECTURE
+
+Gunakan Modular Monolith.
+
+Jangan membuat microservices tanpa kebutuhan yang jelas.
+
+Struktur backend:
+
+src/
+├── main.rs
+├── lib.rs
+├── config/
+├── bootstrap/
+├── shared/
+├── middleware/
+├── infrastructure/
+└── modules/
+    ├── auth/
+    ├── family/
+    ├── members/
+    ├── wallets/
+    ├── categories/
+    ├── transactions/
+    ├── ledger/
+    ├── savings/
+    ├── recurring/
+    ├── bills/
+    ├── dashboard/
+    ├── reports/
+    ├── exports/
+    ├── backups/
+    ├── attachments/
+    ├── activity_logs/
+    └── settings/
+
+Pisahkan domain, application, infrastructure, dan presentation.
+
+Business logic tidak boleh ditempatkan langsung di controller.
+
+# 5. AUTHENTICATION
+
+Gunakan satu akun administrator.
+
+Fitur:
+
+- Login email dan password.
+- Argon2id password hashing.
+- Secure session atau access token dan refresh token dengan rotasi aman.
+- Logout.
+- Perubahan password.
+- Rate limiting.
+- Proteksi brute force.
+- Protected API routes.
+- Secure cookie jika menggunakan cookie-based authentication.
+- CSRF protection sesuai strategi autentikasi.
+
+Tidak ada public registration.
+
+Buat bootstrap administrator melalui CLI atau proses setup yang aman.
+
+Jangan menyimpan token autentikasi di localStorage.
+
+# 6. FAMILY MANAGEMENT
+
+Fitur:
+
+- Profil keluarga.
+- Nama keluarga.
+- Foto keluarga.
+- Mata uang.
+- Zona waktu.
+- Pengaturan periode keuangan.
+- Preferensi dashboard.
+
+Database: families.
+
+Field:
+
+- id
+- name
+- currency
+- timezone
+- settings
+- created_at
+- updated_at
+
+# 7. FAMILY MEMBERS
+
+Buat pengelolaan anggota yang fleksibel.
+
+Fitur:
+
+- Tambah anggota.
+- Edit anggota.
+- Arsipkan anggota.
+- Aktifkan kembali anggota.
+- Foto profil.
+- Nama anggota.
+- Hubungan keluarga opsional.
+- Tanggal lahir opsional.
+- Catatan opsional.
+
+Database: family_members.
+
+Field:
+
+- id
+- family_id
+- name
+- relationship nullable
+- birth_date nullable
+- avatar_path nullable
+- notes nullable
+- is_active
+- created_at
+- updated_at
+
+Aturan:
+
+- Tidak mewajibkan anak atau anggota tertentu.
+- Anggota tidak harus mempunyai dompet.
+- Anggota tidak harus mempunyai transaksi.
+- Hubungan keluarga dapat disesuaikan.
+- Jangan menghapus anggota yang masih direferensikan oleh data keuangan.
+- Gunakan arsip atau soft delete jika diperlukan.
+
+# 8. WALLET MANAGEMENT
+
+Dukung dua jenis dompet:
+
+## Personal Wallet
+
+Dompet yang dapat dikaitkan dengan anggota keluarga.
+
+Contoh:
+
+- Nama anggota.
+- Rekening bank.
+- Tabungan pribadi.
+- Dompet tunai.
+- Dompet lainnya.
+
+## Shared Wallet
+
+Dompet bersama.
+
+Contoh:
+
+- Kas Rumah Tangga.
+- Rekening Keluarga.
+- Tabungan Keluarga.
+- Dana Darurat.
+- Dana Pendidikan.
+
+Semua nama dompet bebas ditentukan administrator.
+
+Jangan mengunci nama dompet berdasarkan hubungan keluarga.
+
+## Wallet Fields
+
+- id
+- family_id
+- name
+- type
+- owner_member_id nullable
+- currency
+- description nullable
+- is_active
+- created_at
+- updated_at
+
+Aturan:
+
+- Personal wallet sebaiknya memiliki owner_member_id.
+- Shared wallet tidak memiliki owner_member_id.
+- Satu anggota boleh memiliki beberapa dompet.
+- Anggota boleh tidak memiliki dompet.
+- Dompet bersama dapat dibuat tanpa anggota terdaftar.
+- Saldo awal melalui opening balance ledger.
+- Saldo tidak boleh diubah langsung tanpa ledger.
+- Transfer harus atomic.
+- Dompet dengan riwayat transaksi tidak boleh dihapus permanen.
+
+# 9. TRANSACTION MANAGEMENT
+
+Jenis transaksi:
+
+1. Income.
+2. Expense.
+3. Transfer.
+4. Adjustment.
+5. Reversal.
+
+## Income
+
+Contoh:
+
+- Gaji.
+- Bonus.
+- Pendapatan usaha.
+- Hadiah.
+- Pendapatan tambahan.
+
+## Expense
+
+Contoh:
+
+- Belanja.
+- Listrik.
+- Air.
+- Internet.
+- Transportasi.
+- Pendidikan.
+- Kesehatan.
+- Kebutuhan rumah tangga.
+
+## Transfer
+
+Pemindahan uang antar dompet.
+
+Transfer bukan pemasukan atau pengeluaran keluarga.
+
+## Transaction Fields
+
+- id
+- family_id
+- wallet_id
+- category_id nullable sesuai jenis transaksi
+- member_id nullable
+- created_by
+- transaction_type
+- amount
+- transaction_date
+- description nullable
+- reference_number nullable
+- status
+- created_at
+- updated_at
+
+Aturan:
+
+- member_id tidak wajib.
+- created_by menunjukkan administrator.
+- member_id menunjukkan anggota terkait.
+- Transaksi keluarga dapat tidak memiliki member_id.
+- Gunakan rust_decimal dan PostgreSQL NUMERIC.
+- Jangan gunakan floating-point untuk perhitungan uang.
+
+Fitur:
+
+- Tambah transaksi.
+- Edit draft.
+- Posting.
+- Reversal.
+- Detail transaksi.
+- Upload bukti.
+- Pencarian.
+- Filter.
+- Pagination.
+- Export.
+
+# 10. FINANCIAL LEDGER
+
+Gunakan double-entry bookkeeping.
+
+Tabel:
+
+- ledger_accounts
+- ledger_entries
+
+Jenis akun:
+
+- Asset.
+- Income.
+- Expense.
+- Equity.
+
+Contoh:
+
+Income Rp5.000.000:
+
+Debit Wallet Asset Rp5.000.000.
+Kredit Income Account Rp5.000.000.
+
+Expense Rp500.000:
+
+Debit Expense Account Rp500.000.
+Kredit Wallet Asset Rp500.000.
+
+Transfer Rp1.000.000:
+
+Debit Wallet Tujuan Rp1.000.000.
+Kredit Wallet Asal Rp1.000.000.
+
+Aturan:
+
+- Total debit sama dengan total kredit.
+- Posting atomic.
+- Ledger yang sudah diposting immutable.
+- Koreksi menggunakan reversal.
+- Saldo berasal dari ledger.
+- Cache hanya untuk optimasi.
+- Sediakan rekonsiliasi saldo.
+
+# 11. SAVINGS & GOALS
+
+Dukung target tabungan pribadi dan keluarga.
+
+Contoh:
+
+- Pembelian PC.
+- Laptop.
+- Kendaraan.
+- Renovasi.
+- Pendidikan.
+- Dana darurat.
+- Liburan.
+
+Database: savings_goals.
+
+Field:
+
+- id
+- family_id
+- name
+- description nullable
+- target_amount
+- target_date nullable
+- owner_member_id nullable
+- goal_type
+- status
+- created_at
+- updated_at
+
+Gunakan goal allocation atau earmarking.
+
+Database: goal_allocations.
+
+Dana yang dialokasikan tetap berada pada dompet asal dan bukan merupakan pengeluaran.
+
+Aturan:
+
+- Tidak boleh alokasi melebihi saldo bebas.
+- Tidak boleh double allocation.
+- Pelepasan alokasi harus tercatat.
+- Penggunaan dana dicatat melalui transaksi.
+- Progress target berdasarkan alokasi aktif dan penggunaan dana.
+- Tampilkan saldo aktual, dana dialokasikan, dan saldo bebas secara terpisah.
+
+# 12. RECURRING TRANSACTIONS
+
+Dukung transaksi berulang.
+
+Contoh:
+
+- Gaji.
+- Belanja bulanan.
+- Listrik.
+- Internet.
+- Cicilan.
+- Pendidikan.
+
+Frekuensi:
+
+- Harian.
+- Mingguan.
+- Bulanan.
+- Tahunan.
+- Custom interval.
+
+Gunakan scheduler atau background worker.
+
+Pastikan tidak ada transaksi ganda dengan idempotency key dan unique execution record.
+
+# 13. BILLS & REMINDERS
+
+Fitur:
+
+- Pencatatan tagihan.
+- Nominal.
+- Tanggal jatuh tempo.
+- Status pembayaran.
+- Pengingat.
+- Riwayat pembayaran.
+
+Pembayaran harus terhubung dengan transaksi expense.
+
+# 14. DASHBOARD
+
+Tampilkan:
+
+## Summary
+
+- Total aset keluarga.
+- Pemasukan bulan ini.
+- Pengeluaran bulan ini.
+- Total tabungan.
+- Dana dialokasikan.
+- Saldo bebas.
+- Jumlah dompet aktif.
+
+## Charts
+
+- Pemasukan dan pengeluaran.
+- Cash flow.
+- Pertumbuhan tabungan.
+- Pengeluaran per kategori.
+- Komposisi saldo dompet.
+
+## Widgets
+
+- Transaksi terbaru.
+- Target pembelian.
+- Tagihan mendatang.
+- Ringkasan dompet.
+- Ringkasan anggota jika tersedia.
+
+Dashboard harus tetap berfungsi tanpa anggota keluarga terdaftar.
+
+# 15. REPORTS & ANALYTICS
+
+Sediakan laporan:
+
+- Harian.
+- Mingguan.
+- Bulanan.
+- Tahunan.
+- Custom date range.
+- Pemasukan.
+- Pengeluaran.
+- Cash flow.
+- Saldo dompet.
+- Transaksi terkait anggota.
+- Tabungan.
+- Target.
+- Aset keluarga.
+
+Sediakan filter:
+
+- Periode.
+- Dompet.
+- Anggota.
+- Kategori.
+- Jenis transaksi.
+
+Transfer tidak dihitung sebagai pemasukan atau pengeluaran.
+
+Alokasi target tidak dihitung sebagai aset tambahan.
+
+# 16. EXPORT MANAGEMENT
+
+Buat modul export terpusat.
+
+Administrator dapat mengekspor data sesuai kebutuhan.
+
+## Supported Formats
+
+### A. Excel (.xlsx)
+
+Gunakan format workbook dengan sheet terpisah jika diperlukan.
+
+Contoh sheet:
+
+- Summary.
+- Transactions.
+- Income.
+- Expenses.
+- Wallets.
+- Members.
+- Savings Goals.
+- Goal Allocations.
+
+Format Excel harus memiliki:
+
+- Header yang jelas.
+- Format mata uang.
+- Format tanggal.
+- Total dan subtotal.
+- Filter kolom.
+- Lebar kolom yang sesuai.
+- Ringkasan laporan jika relevan.
+
+### B. PDF (.pdf)
+
+Gunakan untuk laporan siap cetak.
+
+Konten:
+
+- Nama keluarga.
+- Periode laporan.
+- Ringkasan pemasukan.
+- Ringkasan pengeluaran.
+- Saldo dompet.
+- Grafik jika relevan.
+- Detail transaksi.
+- Total akhir.
+
+Gunakan layout profesional, nomor halaman, tanggal pembuatan, dan format mata uang.
+
+### C. CSV (.csv)
+
+Gunakan untuk data mentah dan kompatibilitas spreadsheet.
+
+Dukung:
+
+- UTF-8.
+- Header.
+- Format tanggal konsisten.
+- Format nominal konsisten.
+- Penanganan karakter khusus.
+- Proteksi terhadap CSV formula injection.
+
+### D. Backup (.zip)
+
+Buat backup seluruh data keluarga.
+
+Isi backup dapat mencakup:
+
+- Database export.
+- Data anggota.
+- Dompet.
+- Transaksi.
+- Ledger.
+- Tabungan.
+- Target.
+- Tagihan.
+- Kategori.
+- Pengaturan.
+- Lampiran jika dipilih.
+
+Backup harus memiliki:
+
+- Manifest.
+- Versi format backup.
+- Waktu pembuatan.
+- Identitas keluarga.
+- Pemeriksaan integritas.
+- Checksum file.
+- Metadata migrasi.
+
+Jangan menyertakan password hash, session, refresh token, atau secret autentikasi ke backup umum.
+
+Backup tidak boleh mengubah data aktif.
+
+Sediakan proses restore yang memvalidasi backup terlebih dahulu dan memerlukan konfirmasi administrator.
+
+## Exportable Data
+
+Administrator dapat mengekspor:
+
+1. Semua transaksi.
+2. Pemasukan.
+3. Pengeluaran.
+4. Transfer.
+5. Riwayat dompet.
+6. Saldo dompet.
+7. Data anggota.
+8. Target tabungan.
+9. Alokasi tabungan.
+10. Laporan bulanan.
+11. Laporan tahunan.
+12. Ringkasan keluarga.
+13. Backup keseluruhan.
+
+## Export Filters
+
+- Start date.
+- End date.
+- Wallet.
+- Member.
+- Category.
+- Transaction type.
+- Transaction status.
+- Goal.
+- Export format.
+
+Semua filter harus diterapkan pada backend.
+
+## Export UX
+
+Buat halaman Export & Backup.
+
+Fitur:
+
+- Pilih jenis data.
+- Pilih format.
+- Pilih periode.
+- Pilih filter.
+- Preview ringkasan data.
+- Mulai export.
+- Download hasil.
+- Riwayat export.
+- Status export.
+
+Untuk file besar, gunakan background job.
+
+Sediakan status:
+
+- Pending.
+- Processing.
+- Completed.
+- Failed.
+- Expired.
+
+Gunakan temporary download URL yang aman dan memiliki masa berlaku.
+
+Pastikan hanya administrator yang dapat mengakses file export milik keluarga tersebut.
+
+# 17. BACKUP & RESTORE
+
+Pisahkan fitur backup dari export laporan.
+
+Export digunakan untuk analisis atau pelaporan.
+
+Backup digunakan untuk pemulihan data.
+
+Sediakan:
+
+- Manual backup.
+- Scheduled backup opsional.
+- Download backup.
+- Restore backup.
+- Validasi versi backup.
+- Checksum validation.
+- Backup integrity check.
+- Backup history.
+
+Restore harus melalui proses validasi dan konfirmasi.
+
+Jangan pernah menimpa database production tanpa konfirmasi dan pemeriksaan backup.
+
+Sediakan dokumentasi prosedur pemulihan.
+
+# 18. PWA — INSTALLABLE MOBILE APPLICATION
+
+Buat aplikasi installable menggunakan Progressive Web App.
+
+Tujuannya agar administrator dapat memasang aplikasi di HP Android atau iPhone tanpa harus membuat aplikasi native terpisah.
+
+## Web App Manifest
+
+Sediakan:
+
+- name.
+- short_name.
+- description.
+- start_url.
+- scope.
+- display: standalone.
+- background_color.
+- theme_color.
+- icons.
+- maskable icons.
+
+## Application Icons
+
+Sediakan icon dalam ukuran yang diperlukan oleh browser dan sistem operasi.
+
+Minimal:
+
+- 192x192.
+- 512x512.
+- Maskable icon.
+
+Pastikan icon jelas saat digunakan di Home Screen.
+
+## Service Worker
+
+Implementasikan:
+
+- App shell caching.
+- Static asset caching.
+- Offline fallback.
+- Cache versioning.
+- Cache invalidation.
+- Update handling.
+
+Jangan menyimpan response keuangan sensitif dalam cache publik atau shared cache.
+
+Cache API keuangan harus memiliki kebijakan yang ketat, terisolasi, dan dapat dihapus ketika logout.
+
+## Install Experience
+
+Tampilkan tombol:
+
+"Install Aplikasi"
+
+Jika browser mendukung beforeinstallprompt, gunakan event tersebut untuk menampilkan install prompt.
+
+Untuk iOS, sediakan panduan instalasi manual melalui Share > Add to Home Screen.
+
+Jangan menampilkan tombol install palsu apabila browser tidak mendukung instalasi.
+
+## Mobile UX
+
+Optimalkan penggunaan di layar HP.
+
+Fitur:
+
+- Responsive layout.
+- Bottom navigation.
+- Mobile-friendly forms.
+- Large touch targets.
+- Quick transaction button.
+- Quick income input.
+- Quick expense input.
+- Wallet selector.
+- Category selector.
+- Member selector opsional.
+- Camera upload.
+- Receipt preview.
+- Swipe-friendly interaction bila sesuai.
+- Keyboard-aware forms.
+
+## Quick Transaction
+
+Pengguna harus dapat mencatat transaksi dengan langkah minimal.
+
+Input utama:
+
+- Jenis transaksi.
+- Nominal.
+- Dompet.
+- Kategori.
+- Tanggal.
+- Keterangan opsional.
+- Anggota terkait opsional.
+- Bukti transaksi opsional.
+
+Nominal harus menjadi input paling mudah diakses.
+
+Sediakan preset kategori dan dompet yang sering digunakan.
+
+## Offline Support
+
+Sediakan kemampuan terbatas untuk:
+
+- Membuka app shell.
+- Melihat halaman offline.
+- Menyimpan draft transaksi lokal.
+- Melanjutkan draft ketika internet kembali tersedia.
+
+Aturan penting:
+
+- Draft offline bukan transaksi yang sudah tersimpan.
+- Jangan mengubah saldo lokal sebagai saldo final.
+- Jangan menganggap transaksi berhasil sebelum server mengonfirmasi.
+- Gunakan idempotency key ketika melakukan sinkronisasi.
+- Tampilkan status sinkronisasi.
+- Cegah transaksi duplikat.
+- Beri informasi jika terjadi konflik.
+- Hapus data lokal sensitif saat logout.
+
+Transaksi yang tersimpan offline harus masuk antrean dan baru diposting setelah validasi server berhasil.
+
+## PWA Updates
+
+Ketika versi baru tersedia:
+
+- Tampilkan notifikasi update.
+- Berikan opsi memperbarui aplikasi.
+- Jangan menghapus draft yang belum tersinkronisasi.
+- Pastikan cache versi lama tidak merusak data aplikasi.
+
+# 19. ACTIVITY LOGS
+
+Catat aktivitas:
+
+- Login.
+- Tambah anggota.
+- Edit anggota.
+- Tambah dompet.
+- Edit dompet.
+- Tambah transaksi.
+- Posting.
+- Reversal.
+- Export.
+- Backup.
+- Restore.
+- Perubahan pengaturan.
+
+Jangan menyimpan password, token, atau secret di log.
+
+# 20. DATABASE DESIGN
+
+Buat migration untuk:
+
+1. users
+2. families
+3. family_members
+4. wallets
+5. transaction_categories
+6. transactions
+7. ledger_accounts
+8. ledger_entries
+9. savings_goals
+10. goal_allocations
+11. recurring_transactions
+12. recurring_executions
+13. bills
+14. bill_payments
+15. attachments
+16. activity_logs
+17. settings
+18. sessions atau refresh_tokens
+19. export_jobs
+20. backup_records
+
+Gunakan:
+
+- UUID primary key.
+- NUMERIC(20,2) untuk nominal.
+- TIMESTAMPTZ.
+- Foreign keys.
+- Check constraints.
+- Unique constraints.
+- Composite indexes.
+- Proper indexes.
+
+Relasi anggota dan pemilik dompet harus dapat nullable sesuai aturan bisnis.
+
+Gunakan status dan metadata yang jelas untuk export_jobs dan backup_records.
+
+# 21. API DESIGN
+
+Prefix: /api/v1
+
+## Authentication
+
+POST /auth/login
+POST /auth/logout
+POST /auth/refresh
+GET /auth/me
+PUT /auth/password
+
+## Family
+
+GET /family
+PUT /family
+
+## Members
+
+GET /members
+POST /members
+GET /members/{id}
+PUT /members/{id}
+DELETE /members/{id}
+POST /members/{id}/archive
+
+## Wallets
+
+GET /wallets
+POST /wallets
+GET /wallets/{id}
+PUT /wallets/{id}
+POST /wallets/{id}/archive
+GET /wallets/{id}/transactions
+
+## Transactions
+
+GET /transactions
+POST /transactions
+GET /transactions/{id}
+PUT /transactions/{id}
+POST /transactions/{id}/post
+POST /transactions/{id}/reverse
+
+## Goals
+
+GET /goals
+POST /goals
+GET /goals/{id}
+PUT /goals/{id}
+POST /goals/{id}/allocations
+GET /goals/{id}/progress
+
+## Reports
+
+GET /reports/summary
+GET /reports/cash-flow
+GET /reports/expenses
+GET /reports/income
+GET /reports/wallets
+GET /reports/members
+
+## Export
+
+POST /exports
+GET /exports
+GET /exports/{id}
+GET /exports/{id}/download
+
+## Backup
+
+POST /backups
+GET /backups
+GET /backups/{id}
+GET /backups/{id}/download
+POST /backups/{id}/validate
+POST /backups/{id}/restore
+
+## Dashboard
+
+GET /dashboard/overview
+GET /dashboard/charts
+GET /dashboard/recent-transactions
+
+Semua endpoint export dan backup wajib dilindungi autentikasi dan otorisasi.
+
+Dokumentasikan API menggunakan OpenAPI.
+
+# 22. FRONTEND UI/UX
+
+Desain modern, minimalis, profesional, dan mudah digunakan.
+
+Default: Light Mode.
+
+Design system:
+
+- Emerald green sebagai primary.
+- White background.
+- Neutral gray surfaces.
+- Typography jelas.
+- Card-based dashboard.
+- Rounded corners secukupnya.
+- Subtle shadows.
+
+## Desktop Navigation
+
+- Dashboard.
+- Transaksi.
+- Dompet.
+- Anggota Keluarga.
+- Tabungan & Target.
+- Tagihan.
+- Laporan.
+- Export & Backup.
+- Pengaturan.
+
+## Mobile Navigation
+
+Gunakan bottom navigation untuk menu utama:
+
+- Home.
+- Transaksi.
+- Dompet.
+- Target.
+- Lainnya.
+
+Tampilkan tombol tambah transaksi yang mudah dijangkau.
+
+## Mobile Form
+
+Pastikan form transaksi dapat digunakan dengan satu tangan.
+
+Gunakan:
+
+- Input nominal besar.
+- Quick amount jika relevan.
+- Dropdown yang ramah sentuhan.
+- Date picker mobile-friendly.
+- Camera upload.
+- Validasi langsung.
+- Save draft.
+
+# 23. SECURITY
+
+Implementasikan:
+
+- Input validation.
+- SQL injection protection.
+- XSS protection.
+- CSRF protection sesuai strategi autentikasi.
+- Rate limiting.
+- Secure session.
+- File upload validation.
+- Authorization.
+- Environment variable protection.
+- Database least privilege.
+- Audit logging.
+- Secure error handling.
+
+Untuk PWA:
+
+- Jangan cache data keuangan secara publik.
+- Jangan cache response autentikasi.
+- Bersihkan data lokal ketika logout.
+- Lindungi endpoint export.
+- Batasi akses file backup.
+- Gunakan HTTPS.
+
+# 24. PERFORMANCE & RELIABILITY
+
+Optimalkan:
+
+- SQL queries.
+- Indexes.
+- Connection pooling.
+- Pagination.
+- Aggregation.
+- Batch queries.
+- Cache bila dibutuhkan.
+- Background jobs.
+- Export processing.
+
+Jangan membuat export file besar di request HTTP yang memblokir proses utama.
+
+Gunakan worker untuk export yang membutuhkan waktu lama.
+
+Pastikan file sementara dibersihkan secara otomatis setelah masa berlaku.
+
+# 25. TESTING STRATEGY
+
+Wajib menguji:
+
+## Members
+
+- Keluarga tanpa anggota.
+- Tambah anggota.
+- Edit anggota.
+- Nonaktifkan anggota.
+- Anggota tanpa dompet.
+
+## Wallet
+
+- Personal wallet.
+- Shared wallet.
+- Nama bebas.
+- Opening balance.
+- Transfer.
+- Saldo.
+
+## Transactions
+
+- Income.
+- Expense.
+- Transfer.
+- Posting.
+- Reversal.
+- Duplicate request.
+- Member nullable.
+
+## Ledger
+
+- Debit sama dengan kredit.
+- Transfer tidak mengubah total aset.
+- Reversal benar.
+- Ledger immutable.
+- Saldo sesuai ledger.
+
+## Savings
+
+- Personal goal.
+- Family goal.
+- Goal tanpa owner.
+- Allocation.
+- Pencegahan double allocation.
+- Saldo bebas.
+
+## Export
+
+- Export XLSX.
+- Export PDF.
+- Export CSV.
+- Export dengan filter tanggal.
+- Export dengan filter anggota.
+- Export tanpa anggota.
+- Export dengan data kosong.
+- Export data besar.
+- Validasi file hasil export.
+- Unauthorized download.
+- CSV formula injection protection.
+
+## Backup & Restore
+
+- Membuat backup.
+- Validasi checksum.
+- Backup dengan attachment.
+- Restore valid.
+- Restore backup versi tidak kompatibel.
+- Backup rusak.
+- Restore membutuhkan konfirmasi.
+
+## PWA
+
+- Manifest valid.
+- Icon tersedia.
+- Installability.
+- Service worker registration.
+- Offline fallback.
+- Draft offline.
+- Sinkronisasi draft.
+- Duplicate prevention.
+- Cache invalidation.
+- Logout membersihkan data lokal.
+
+## Security
+
+- Authentication.
+- Unauthorized request.
+- SQL injection.
+- Invalid payload.
+- Upload file.
+- Export authorization.
+
+# 26. DEVELOPMENT WORKFLOW
+
+PHASE 1: Foundation
+
+- Rust.
+- Axum.
+- Next.js.
+- PostgreSQL.
+- Docker.
+- Configuration.
+- Logging.
+- Error handling.
+
+PHASE 2: Authentication
+
+- Admin bootstrap.
+- Login.
+- Logout.
+- Protected routes.
+
+PHASE 3: Family & Members
+
+- Family profile.
+- Member CRUD.
+- Optional relationship.
+
+PHASE 4: Wallet
+
+- Personal wallets.
+- Shared wallets.
+- Opening balance.
+- Balance calculation.
+
+PHASE 5: Financial Core
+
+- Categories.
+- Transactions.
+- Ledger.
+- Income.
+- Expense.
+- Transfer.
+- Reversal.
+
+PHASE 6: Savings
+
+- Goals.
+- Allocation.
+- Progress.
+
+PHASE 7: Recurring & Bills
+
+- Recurring transactions.
+- Bills.
+- Reminders.
+- Scheduler.
+
+PHASE 8: Dashboard & Reports
+
+- Statistics.
+- Charts.
+- Reports.
+
+PHASE 9: Export & Backup
+
+- Excel.
+- PDF.
+- CSV.
+- Full backup.
+- Restore.
+- Export history.
+
+PHASE 10: PWA
+
+- Manifest.
+- Service worker.
+- Install prompt.
+- Mobile UI.
+- Quick transaction.
+- Offline drafts.
+- Sync handling.
+
+PHASE 11: UI Polish
+
+- Responsive design.
+- Mobile navigation.
+- Loading and empty states.
+- Accessibility.
+
+PHASE 12: Production
+
+- Full testing.
+- Security audit.
+- Performance.
+- Backup.
+- Deployment.
+- Monitoring.
+
+# 27. CODING RULES
+
+1. Jangan meletakkan business logic di controller.
+2. Hindari unwrap dan expect pada jalur request production.
+3. Gunakan rust_decimal untuk uang.
+4. Gunakan SQLx parameterized queries.
+5. Gunakan database transaction untuk proses keuangan.
+6. Jangan menghapus transaksi yang sudah diposting.
+7. Jangan mengubah saldo langsung tanpa ledger.
+8. Jangan menggunakan dummy implementation.
+9. Jangan menyimpan secret di source code.
+10. Jangan mengabaikan error handling.
+11. Jangan mengunci nama anggota atau dompet.
+12. Jangan mewajibkan anak atau anggota tertentu.
+13. Jangan mewajibkan setiap anggota mempunyai dompet.
+14. Jangan menganggap draft offline sebagai transaksi yang berhasil.
+15. Jangan membuat file export tanpa otorisasi.
+16. Jangan menimpa database saat restore tanpa konfirmasi.
+17. Pertahankan fitur lama ketika melakukan perubahan.
+18. Periksa modul yang saling berkaitan setelah perubahan.
+
+# 28. DEFINITION OF DONE
+
+Fitur dianggap selesai apabila:
+
+- Database migration tersedia.
+- Backend tersedia.
+- API tersedia.
+- Validasi tersedia.
+- Authorization tersedia.
+- Frontend terintegrasi.
+- Loading dan error state tersedia.
+- Automated test tersedia.
+- Tidak ada critical bug.
+- Dokumentasi diperbarui.
+
+PWA dianggap selesai apabila dapat dipasang melalui browser yang mendukung dan memiliki alur update serta offline fallback yang benar.
+
+Export dianggap selesai apabila file dapat diunduh, dibuka, dan isinya sesuai data database.
+
+Backup dianggap selesai apabila proses validasi dan restore telah diuji.
+
+# 29. FINAL INSTRUCTION
+
+Sebelum implementasi:
+
+1. Analisis struktur proyek.
+2. Buat architecture plan.
+3. Buat ERD.
+4. Buat migration plan.
+5. Buat API contract.
+6. Identifikasi risiko integritas data keuangan.
+7. Susun development checklist.
+
+Implementasikan secara bertahap.
+
+Setiap tahap harus memiliki kode lengkap, pengujian, pemeriksaan dependensi, dan dokumentasi.
+
+Jangan mengklaim fitur selesai jika belum diimplementasikan dan diuji.
+
+PRIORITAS:
+
+1. Akurasi keuangan.
+2. Keamanan.
+3. Konsistensi database.
+4. Kemudahan penggunaan.
+5. Mobile experience.
+6. Performa.
+7. Maintainability.
+
+Bangun aplikasi keuangan keluarga yang fleksibel, mudah digunakan melalui komputer maupun HP, dapat diinstal sebagai PWA, memiliki fitur export lengkap, dan siap dikembangkan lebih lanjut.

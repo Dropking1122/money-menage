@@ -1,0 +1,22 @@
+[Unit]
+Description=Menage Money — keuangan keluarga (axum backend)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/menage-money/backend
+EnvironmentFile=/var/www/menage-money/backend/.env
+ExecStart=/var/www/menage-money/backend/target/release/menage
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/www/menage-money/data /var/www/menage-money/backend
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+# backend
+backend/target/
+backend/.env
+
+# frontend
+frontend/node_modules/
+frontend/out/
+frontend/.next/
+
+# runtime data (exports, backups, attachments)
+data/
+
+# misc
+*.log
+.DS_Store
