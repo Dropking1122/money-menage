@@ -6,18 +6,18 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Pwa } from "./Pwa";
 import { BellMenu } from "./Bell";
-import { Chart, Grid, Home, Moon, Plus, Receipt, Sun, Wallet } from "./Icons";
+import { Chart, Grid, Home, Moon, Plus, Receipt, Repeat, Settings, Sun, Swap, Target, Users, Wallet } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Ringkasan", Icon: Home },
-  { href: "/transactions/", label: "Transaksi", Icon: Receipt },
+  { href: "/transactions/", label: "Transaksi", Icon: Swap },
   { href: "/wallets/", label: "Dompet", Icon: Wallet },
-  { href: "/goals/", label: "Tabungan", Icon: Chart },
+  { href: "/goals/", label: "Tabungan", Icon: Target },
   { href: "/bills/", label: "Tagihan", Icon: Receipt },
-  { href: "/recurring/", label: "Rutin", Icon: Receipt },
-  { href: "/members/", label: "Anggota", Icon: Chart },
+  { href: "/recurring/", label: "Rutin", Icon: Repeat },
+  { href: "/members/", label: "Anggota", Icon: Users },
   { href: "/reports/", label: "Laporan", Icon: Chart },
-  { href: "/settings/", label: "Pengaturan", Icon: Grid },
+  { href: "/settings/", label: "Pengaturan", Icon: Settings },
 ];
 
 // 5 tab penuh, tanpa slot kosong. FAB mengambang di atas nav.

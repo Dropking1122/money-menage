@@ -165,3 +165,39 @@ Verifikasi:
 - Desktop 1280×900: `.side` tampil, `.mobile-nav`/`.fab` `none`, `head h1` 33px, 1 `svg.chart`, sparkline, donut, 4 chip. Dark mode: `bg rgb(10,17,32)`, kartu `rgb(18,28,44)`, border `rgb(34,48,74)`.
 
 Catatan alat: `pnpm add` gagal karena `ERR_PNPM_IGNORED_BUILDS` (sharp) — jangan tambah dependensi; `@types/react-dom` sudah ada tapi `createPortal` tetap tidak dipakai (portal dibatalkan, panel absolut cukup).
+
+## 2026-12-17 (lanjutan 3) — animasi, warna, ikon, kartu, grafik gelombang
+
+Animasi (CSS-native, tanpa dependensi):
+- **Shared element + morph + exit/enter**: `@view-transition { navigation: auto }` + `::view-transition-old/new(root)` dan `view-transition-name` pada `hero`, `mobile-nav`, indikator tab aktif, `h1`. Chrome 126+ hanya; browser lain jatuh ke navigasi biasa (progressive, tidak ada error).
+- **Stagger**: `.stagger-item` dengan `animation-delay: calc(var(--i) * 45ms)` — dipakai di daftar tagihan, transaksi, goal (dashboard) dan dompet/anggota/tabungan (laporan). Setiap item diberi `style={{ "--i": i }}`.
+- **Layout animation**: grid statistik .tile + `.quick.grid` berubah kolom di breakpoint; `.wave-in` (`scaleY` origin bottom) untuk area grafik.
+- **Rolling numbers**: komponen `Roll` di `app/page.tsx` — requestAnimationFrame + ease-out cubic 750ms, `money()` di dalam; dipakai hero total aset, uang masuk, uang keluar, sisa.
+- **Exit animation**: `::view-transition-old(root)` fade+translateY; `.chip`/popover tetap pakai `drop`/`pop` yang sudah ada.
+
+Warna (tidak monoton):
+- Token baru `--brand-2`, `--brand-3` (light & dark).
+- Hero `vt-hero`: tiga lapis gradient (teal→cyan→navy) + dua `hero-glow` radial beranimasi beda delay.
+- Kartu statistik `tile` dapat garis aksen kiri per tone (`pos`/`neg`/`brand-3`), ikon berwarna senada, sparkline.
+- Bar chart tetap 10 warna PALETTE; garis grafik pakai gradient horizontal (`--pos`→`#22d3ee`, `--neg`→`#fb923c`).
+
+Ikon:
+- `Icons.tsx` ditulis ulang: 34 ikon, satu grid 24px, `strokeWidth 1.7`, `size` prop, `Swap`/`Repeat`/`ArrowRight` digambar ulang (sebelumnya path rusak keluar kanvas). Navigasi sidebar kini punya ikon berbeda per menu (Tabungan=Target, Rutin=Repeat, Anggota=Users, Pengaturan=Settings).
+
+Dashboard (`app/page.tsx`):
+- Statistik pemasukan/pengeluaran/selisih jadi **grid 3 kartu ringkas** (2 kolom + 1 baris penuh di mobile) — hemat ruang, bukan tiga kartu besar.
+- **Tagihan dipindah ke atas grafik arus kas** (kartu ke-2 setelah hero) + banner "Perlu disiapkan Rp X untuk 7 hari ke depan" + border warn kalau ada yang lewat jatuh tempo.
+- Copy bahasa sehari-hari: "Total uang keluarga", "Uang masuk", "Uang keluar", "Sisa uang", "Keluar untuk apa", "Catatan terakhir", "Tagihan yang harus dibayar", "Aman, tidak ada tagihan yang belum dibayar".
+- Quick card dirapikan: desktop 3 kolom dengan chevron panah di pojok; mobile 3 kolom ringkas (ikon + label, deskripsi disembunyikan) — tinggi 83px rata, sebelumnya 95px bertumpuk penuh.
+
+Grafik:
+- `Charts.tsx`: `wave()` (Catmull-Rom tension 1/5) menggantikan `smooth()` datar; `dense()` menyisipkan titik tengah supaya data 1–3 titik tetap bergelombang. Garis kini bergradien horizontal, area tiga-stop.
+- `Spark` juga memakai `wave()` → sparkline ikut bergelombang.
+
+Verifikasi:
+- `pnpm build` exit 0, 15 rute, `/` 5.03 kB.
+- Mobile 390×844: 11 route `scrollWidth == clientWidth == 390`, `.err` kosong, nav `x = 2, 79, 156, 234, 311`.
+- Tiles: `177×66` ×2 + `362×66`; quick card `115×83` ×3 sejajar y=1848; tagihan top 475 < arus kas top 663 (urutan benar).
+- `CSS.supports('view-transition-name')` = true; `.stagger-item` 4 di /reports; `path.wave-in` 2.
+- Dark mode: `--bg #0a1120`, `bodyBg rgb(10,17,32)`, `--ink #e6edf7`, panel `#121c2c`.
+- Desktop 1280×900: `.side` flex, `.mobile-nav` none, quick 311px ×3, `scrollW == clientW == 1265`.

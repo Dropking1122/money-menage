@@ -127,7 +127,7 @@ export default function ReportsPage() {
 
       <div className="card" style={{ marginTop: 14 }}>
         <div className="row">
-          <h2>Arus kas</h2>
+          <h2>Uang masuk &amp; keluar</h2>
           <div className="legend row push">
             <span className="row"><i className="dot" style={{ background: "var(--pos)" }} /> Masuk</span>
             <span className="row"><i className="dot" style={{ background: "var(--neg)" }} /> Keluar</span>
@@ -138,19 +138,19 @@ export default function ReportsPage() {
 
       <div className="grid c2" style={{ marginTop: 14 }}>
         <div className="card">
-          <h2>Pengeluaran per kategori</h2>
+          <h2>Keluar untuk apa</h2>
           <Donut rows={c?.expenses_by_category ?? []} />
           <div className="hr" />
           <Bars rows={c?.expenses_by_category ?? []} max={6} />
         </div>
 
         <div className="card">
-          <h2>Saldo per dompet</h2>
+          <h2>Uang di tiap dompet</h2>
           <Bars rows={(c?.wallets ?? []).map((w) => ({ name: w.name, amount: w.balance }))} max={10} />
           <div className="hr" />
           <div className="list">
-            {(c?.wallets ?? []).map((w) => (
-              <div className="item" key={w.id}>
+            {(c?.wallets ?? []).map((w, i) => (
+              <div className="item stagger-item" key={w.id} style={{ ["--i" as any]: i }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{w.name}</div>
                   <div className="muted" style={{ fontSize: 12 }}>tersedia {money(w.free_balance)}</div>
@@ -163,11 +163,11 @@ export default function ReportsPage() {
         </div>
 
         <div className="card">
-          <h2>Laporan anggota</h2>
+          <h2>Per anggota</h2>
           {(mem ?? []).length === 0 ? <p className="empty">Belum ada data.</p> : null}
           <div className="list">
             {(mem ?? []).map((m, i) => (
-              <div className="item" key={i}>
+              <div className="item stagger-item" key={i} style={{ ["--i" as any]: i }}>
                 <div className="avatar">{(m.member || "K")[0]}</div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{m.member || "Keluarga"}</div>
@@ -179,10 +179,10 @@ export default function ReportsPage() {
         </div>
 
         <div className="card">
-          <h2>Progres tabungan</h2>
+          <h2>Tabungan</h2>
           <div className="list">
-            {(c?.savings ?? []).map((g) => (
-              <div className="item" key={g.id}>
+            {(c?.savings ?? []).map((g, i) => (
+              <div className="item stagger-item" key={g.id} style={{ ["--i" as any]: i }}>
                 <Ring percent={Number(g.percent)} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{g.name}</div>
@@ -200,7 +200,7 @@ export default function ReportsPage() {
 
       <div className="card" style={{ marginTop: 14 }}>
         <div className="row">
-          <h2>Rekonsiliasi ledger</h2>
+          <h2>Pemeriksaan pembukuan</h2>
           {rec ? (
             <span className={"tag push " + (rec.balanced ? "posted" : "expense")}>
               {rec.balanced ? "seimbang" : "selisih " + money(rec.difference)}
