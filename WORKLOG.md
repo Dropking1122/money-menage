@@ -61,14 +61,21 @@ pnpm build          # hasil di frontend/out
 7. Frontend: scaffold + 11 halaman (dashboard, transactions, wallets, members, goals, bills, recurring, reports, settings, login, more) + PWA (sw.js, manifest, icon). `pnpm build` HIJAU (11 rute statis).
 8. Domain: vhost nginx + proxy /api → 8081; certbot cert; CF https → origin 443 OK. Verifikasi login+overview+create wallet via domain → 200.
 9. systemd unit menage-money.service; fix bind conflict (kill binary debug); aktif + enable.
-10. Fix bug frontend: `wallets/{id}/archive` POST → `DELETE /wallets/{id}` body `{active:false}`; `members/{id}/archive` POST body `{active:false}`. **REBUILD frontend wajib setelah ini.**
-11. git init + commit pertama (belum dilakukan — lihat TODO).
+10. Fix bug frontend: `wallets/{id}/archive` POST → `DELETE /wallets/{id}` body `{active:false}`; `members/{id}/archive` POST body `{active:false}`.
+11. Fix bug fatal `lib/api.ts`: `api()` tanpa `method` selalu GET walau ada `json` → login form kirim GET+body → 405 → halaman login selalu "Email atau password salah". Sekarang `json` tanpa method = POST.
+12. Fix `public/sw.js`: cache-first untuk SEMUA request same-origin membuat HTML login lama terus disajikan setelah deploy (login form tetap gagal walau build baru). Sekarang: aset ber-hash (`/_next/static/`, ekstensi statis) cache-first, dokumen network-first, CACHE=`menage-v2`.
+13. Goals page: `release()` tadinya tidak terpakai (tidak ada daftar alokasi). Tambah tombol "Lihat alokasi" → `GET /goals/{id}/progress`, render tiap alokasi + tombol "Rilis" (`POST /goals/{gid}/allocations/{aid}/release`).
+14. Verifikasi live via curl (login admin → cookie+CSRF): wallet list/detail, allocation 500000 → `allocated` naik, `free_balance` turun, `balance` tetap; release → `allocated` 0; bill pay → transaksi `EXP` dibuat; `POST /recurring/run` → `{"created":0}` (next_run 2027-01-05, belum jatuh tempo, idempotent benar); `POST /backups/{id}/validate` → `checksum_ok:true`; `DELETE /wallets/{id}` body `{active:false}` via domain → 200; summary `ledger_imbalance=0`.
+15. Verifikasi browser (Chromium headless lewat Cloudflare): form login → redirect `/`, dashboard render angka, `/wallets/` & `/goals/` render data dari API, service worker aktif. Semua halaman 200: `/ /goals/ /wallets/ /members/ /settings/ /manifest.webmanifest`.
+16. `git init -b main` + commit pertama `603a896` (760K, `.env`/`target`/`node_modules`/`out`/`data` di-ignore, `git ls-files` bersih dari secret).
+17. Data demo di DB produksi: wallet "Kas Rumah" + "Dompet Uji Domain" (archived), 2 transaksi (Gaji 2.000.000 / Belanja 15.000), 1 goal "Dana Pendidikan", 1 bill "Listrik Desember" (paid), 1 recurring "Iuran sampah", 1 member "Uji Anggota". Hapus manual kalau mau mulai bersih.
 
 ## TODO / yang belum
 
-- [ ] Rebuild frontend (`pnpm build`) setelah fix archive body; verifikasi halaman wallets/members arsip.
-- [ ] `git init` + `.gitignore` + commit pertama (backend target/, frontend node_modules+out/, data/, .env TIDAK ikut).
-- [ ] Update WORKLOG ini tiap perubahan.
+- [x] Rebuild frontend setelah fix archive body + api() method + sw.js.
+- [x] `git init` + commit pertama.
+- [ ] Uji `POST /backups/{id}/restore` end-to-end di DB terpisah (belum diuji; validate sudah OK).
+- [ ] Commit berikutnya tiap ada perubahan (jangan biarkan working tree kotor).
 - [ ] Uji `POST /backups/{id}/restore` end-to-end (GUC menage.restore) sekali di db test `menage_money_test` kalau mau aman.
 - [ ] Cloudflare: cek rule redirect `/id` di zona revaldi.cv (dulu https://app.revaldi.cv/ sempat 302 → /id; sekarang 200 — kemungkinan rule sudah dinonaktifkan atau hanya path `/`).
 - [ ] Setelah deploy ulang, `curl -sI https://app.revaldi.cv/manifest.webmanifest` → 200; test install PWA di Chrome (android).
@@ -80,3 +87,8 @@ pnpm build          # hasil di frontend/out
 - DELETE handler dengan `Json<T>` body butuh content-type + body; frontend harus kirim `json:`.
 - `.env` milik root chmod 600; jangan commit. `ADMIN_PASSWORD`/`DATABASE_URL` password acak di `/root/.hermes/cache/scratch/dbpass` dan `backend/.env` — nilai TIDAK boleh disalin ke dokumen/kode/commit.
 - Next build dengan RAM terbatas: `NODE_OPTIONS=--max-old-space-size=1536 pnpm build`.
+- `api()` di `lib/api.ts` sekarang default POST bila ada `json`, GET bila tidak. Handler mutasi tetap wajib sebut `method` eksplisit untuk PUT/DELETE.
+- Service worker: kalau deploy terlihat "tidak berubah" padahal `out/` baru, cek `CACHE` di `public/sw.js` (naikkan versi) dan pastikan dokumen tidak cache-first.
+- Service worker hanya di origin nyata; uji dengan browser (curl tidak menunjukkan masalah SW).
+- Route recurring: `POST /recurring/run` (bukan `/recurring/{id}/run`); alokasi goal dibaca dari `GET /goals/{id}/progress` (bukan `/goals/{id}`).
+- Next 15 menulis `tsconfig.json` otomatis (`allowJs`, `resolveJsonModule`, `isolatedModules`) — biarkan, jangan revert.

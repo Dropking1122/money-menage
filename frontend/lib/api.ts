@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 export async function api<T = any>(path: string, opts: RequestInit & { json?: any } = {}): Promise<T> {
   const headers: Record<string, string> = { ...(opts.headers as any) };
-  const method = (opts.method || "GET").toUpperCase();
+  const method = (opts.method || (opts.json !== undefined ? "POST" : "GET")).toUpperCase();
   if (opts.json !== undefined) {
     headers["content-type"] = "application/json";
   }

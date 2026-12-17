@@ -1,4 +1,4 @@
-const CACHE = "menage-v1";
+const CACHE = "menage-v2";
 const SHELL = ["/", "/login/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -14,25 +14,32 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-// ponytail: cache-first untuk aset statis, network-only untuk API. Ganti ke stale-while-revalidate kalau offline read dibutuhkan.
+// ponytail: aset ber-hash cache-first, dokumen network-first supaya deploy baru langsung terpakai.
+const isAsset = (p) => p.startsWith("/_next/static/") || /\.(js|css|png|svg|woff2?|ico|webmanifest)$/.test(p);
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+
+  if (isAsset(url.pathname)) {
+    e.respondWith(
+      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+        if (res.ok && res.type === "basic") caches.open(CACHE).then((c) => c.put(req, res.clone()));
+        return res;
+      }))
+    );
+    return;
+  }
+
   e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req)
-        .then((res) => {
-          if (res.ok && res.type === "basic") {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => hit || caches.match("/"));
-      return hit || net;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res.ok && res.type === "basic") caches.open(CACHE).then((c) => c.put(req, res.clone()));
+        return res;
+      })
+      .catch(() => caches.match(req).then((hit) => hit || caches.match("/")))
   );
 });
