@@ -390,6 +390,114 @@ pub async fn reverse(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     Ok(Json(fetch(&state.pool, user.family_id, reversal_id).await?))
 }
 
+/// Ganti transaksi yang sudah diposting: reversal transaksi lama + transaksi baru dalam satu DB transaksi.
+/// Dipakai untuk memperbaiki kesalahan input tanpa menghapus jejak ledger.
+pub async fn replace(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<TxInput>,
+) -> AppResult<Json<TxRow>> {
+    validate_input(&input)?;
+    let existing = fetch(&state.pool, user.family_id, id).await?;
+    if existing.transaction_type == "reversal" {
+        return Err(AppError::Conflict("a reversal cannot be replaced".into()));
+    }
+    if existing.status == "reversed" {
+        return Err(AppError::Conflict("reversed transaction cannot be edited".into()));
+    }
+    let status = input.status.as_deref().unwrap_or("posted");
+    if !matches!(status, "draft" | "posted") {
+        return Err(AppError::BadRequest("status must be draft or posted".into()));
+    }
+    let date = input.transaction_date.unwrap_or_else(|| Utc::now().date_naive());
+    let desc = input.description.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty());
+
+    let mut tx = state.pool.begin().await?;
+    if existing.status == "posted" {
+        let entries: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("select account_id, debit, credit from ledger_entries where transaction_id = $1")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+        if entries.is_empty() {
+            return Err(AppError::Internal("posted transaction has no ledger entries".into()));
+        }
+        let reversal_id: Uuid = sqlx::query_scalar(
+            "insert into transactions (family_id, wallet_id, transfer_wallet_id, category_id, member_id, created_by,
+                transaction_type, amount, transaction_date, description, status, reversal_of)
+             values ($1,$2,$3,$4,$5,$6,'reversal',$7,current_date,$8,'posted',$9) returning id",
+        )
+        .bind(user.family_id)
+        .bind(existing.wallet_id)
+        .bind(existing.transfer_wallet_id)
+        .bind(existing.category_id)
+        .bind(existing.member_id)
+        .bind(user.user_id)
+        .bind(existing.amount)
+        .bind(format!("Pembatalan: {}", existing.description.clone().unwrap_or_default()))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        for (account_id, debit, credit) in entries {
+            sqlx::query(
+                "insert into ledger_entries (family_id, transaction_id, account_id, debit, credit, entry_date)
+                 values ($1,$2,$3,$4,$5,current_date)",
+            )
+            .bind(user.family_id)
+            .bind(reversal_id)
+            .bind(account_id)
+            .bind(credit)
+            .bind(debit)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("update transactions set status = 'reversed', updated_at = now() where id = $1 and family_id = $2")
+            .bind(id)
+            .bind(user.family_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+
+    let new_id: Uuid = sqlx::query_scalar(
+        "insert into transactions (family_id, wallet_id, transfer_wallet_id, category_id, member_id, created_by,
+            transaction_type, amount, transaction_date, description, reference_number, status)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id",
+    )
+    .bind(user.family_id)
+    .bind(input.wallet_id)
+    .bind(input.transfer_wallet_id)
+    .bind(input.category_id)
+    .bind(input.member_id)
+    .bind(user.user_id)
+    .bind(&input.transaction_type)
+    .bind(input.amount)
+    .bind(date)
+    .bind(desc)
+    .bind(input.reference_number.as_deref().filter(|s| !s.is_empty()))
+    .bind(status)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if status == "posted" {
+        ledger::post(
+            &mut tx,
+            user.family_id,
+            new_id,
+            &input.transaction_type,
+            input.wallet_id,
+            input.transfer_wallet_id,
+            input.category_id,
+            input.amount,
+            date,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "transaction.replace", "transaction", Some(id), json!({"new_id": new_id})).await;
+    Ok(Json(fetch(&state.pool, user.family_id, new_id).await?))
+}
+
 const ALLOWED_MIME: [&str; 4] = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 pub async fn upload(

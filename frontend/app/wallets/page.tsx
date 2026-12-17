@@ -14,6 +14,7 @@ export default function WalletsPage() {
   const { data, err, reload } = useLoad<Wallet[]>(() => api("/wallets?include_archived=1"));
   const { data: members } = useLoad<Member[]>(() => api("/members"));
   const [form, setForm] = useState({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" });
+  const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
 
@@ -29,8 +30,22 @@ export default function WalletsPage() {
         opening_balance: form.opening_balance || null,
       };
       if (form.type === "personal") payload.owner_member_id = form.owner_member_id;
-      await api("/wallets", { json: payload });
-      setMsg("Dompet dibuat.");
+      if (editId) {
+        // PUT hanya menerima name / pemilik / catatan; saldo awal tidak diubah lewat edit.
+        await api(`/wallets/${editId}`, {
+          method: "PUT",
+          json: {
+            name: form.name,
+            owner_member_id: form.type === "personal" ? form.owner_member_id : null,
+            description: form.description || null,
+          },
+        });
+        setMsg("Dompet diperbarui.");
+      } else {
+        await api("/wallets", { json: payload });
+        setMsg("Dompet dibuat.");
+      }
+      setEditId(null);
       setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" });
       reload();
     } catch (e: any) {
@@ -39,6 +54,19 @@ export default function WalletsPage() {
   };
 
   const setErr2 = (v: string) => setFerr(v);
+
+  const startEdit = (w: Wallet) => {
+    setEditId(w.id);
+    setFerr("");
+    setMsg("");
+    setForm({
+      name: w.name,
+      type: w.type === "personal" ? "personal" : "shared",
+      owner_member_id: w.owner_member_id || "",
+      opening_balance: "",
+      description: w.description || "",
+    });
+  };
 
   const archive = async (w: Wallet) => {
     if (!confirm(`Arsipkan dompet "${w.name}"? Saldo harus nol.`)) return;
@@ -80,6 +108,7 @@ export default function WalletsPage() {
                 <td className="num muted">{money(w.allocated)}</td>
                 <td className="num">{money(w.free_balance)}</td>
                 <td className="right">
+                  <button className="ghost small" onClick={() => startEdit(w)}>Ubah</button>{" "}
                   {w.is_active ? <button className="ghost small" onClick={() => archive(w)}>Arsipkan</button> : <span className="tag">arsip</span>}
                 </td>
               </tr>
@@ -90,7 +119,7 @@ export default function WalletsPage() {
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>Tambah dompet</h2>
+        <h2>{editId ? "Ubah dompet" : "Tambah dompet"}</h2>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -112,15 +141,20 @@ export default function WalletsPage() {
               </select>
             </div>
           ) : null}
-          <div>
-            <label>Saldo awal (opsional)</label>
-            <input inputMode="decimal" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} placeholder="0" />
-          </div>
+          {editId ? null : (
+            <div>
+              <label>Saldo awal (opsional)</label>
+              <input inputMode="decimal" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} placeholder="0" />
+            </div>
+          )}
           <div>
             <label>Catatan</label>
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div><button type="submit">Simpan</button></div>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" }); }}>Batal</button> : null}
+          </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}

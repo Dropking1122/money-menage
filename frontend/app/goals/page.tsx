@@ -6,7 +6,7 @@ import { api, money } from "@/lib/api";
 
 type Goal = {
   id: string; name: string; description: string | null; target_amount: string; target_date: string | null;
-  owner_name: string | null; goal_type: string; status: string; allocated: string;
+  owner_member_id: string | null; owner_name: string | null; goal_type: string; status: string; allocated: string;
 };
 type Wallet = { id: string; name: string };
 type Member = { id: string; name: string };
@@ -21,6 +21,7 @@ export default function GoalsPage() {
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
   const [allocs, setAllocs] = useState<Record<string, Alloc[]>>({});
+  const [editId, setEditId] = useState<string | null>(null);
 
   const toggleAllocs = async (id: string) => {
     if (allocs[id]) return setAllocs((a) => { const n = { ...a }; delete n[id]; return n; });
@@ -35,21 +36,40 @@ export default function GoalsPage() {
     setFerr("");
     setMsg("");
     try {
-      await api("/goals", {
-        json: {
-          name: form.name,
-          target_amount: form.target_amount,
-          target_date: form.target_date || null,
-          owner_member_id: form.owner_member_id || null,
-          description: form.description || null,
-        },
-      });
-      setMsg("Target tabungan dibuat.");
+      const json = {
+        name: form.name,
+        target_amount: form.target_amount,
+        target_date: form.target_date || null,
+        owner_member_id: form.owner_member_id || null,
+        description: form.description || null,
+      };
+      if (editId) {
+        await api(`/goals/${editId}`, { method: "PUT", json });
+        setMsg("Target tabungan diperbarui.");
+      } else {
+        await api("/goals", { json });
+        setMsg("Target tabungan dibuat.");
+      }
+      setEditId(null);
       setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
       reload();
     } catch (e: any) {
       setFerr(e.message);
     }
+  };
+
+  const startEdit = (g: Goal) => {
+    setEditId(g.id);
+    setFerr("");
+    setMsg("");
+    setForm({
+      name: g.name,
+      target_amount: g.target_amount,
+      target_date: g.target_date || "",
+      owner_member_id: g.owner_member_id || "",
+      description: g.description || "",
+    });
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
   };
 
   const allocate = async () => {
@@ -150,18 +170,19 @@ export default function GoalsPage() {
                 ))}
               </div>
             ) : null}
-            {g.status === "active" ? (
-              <div className="row" style={{ marginTop: 10 }}>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="ghost small" onClick={() => startEdit(g)}>Ubah target</button>
+              {g.status === "active" ? (
                 <button className="ghost small" onClick={() => close(g)}>Tandai selesai</button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
         ))}
         {(data ?? []).length === 0 ? <p className="muted">Belum ada target.</p> : null}
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>Target baru</h2>
+        <h2>{editId ? "Ubah target" : "Target baru"}</h2>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -186,7 +207,12 @@ export default function GoalsPage() {
             <label>Keterangan</label>
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div><button type="submit">Simpan</button></div>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? (
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" }); }}>Batal</button>
+            ) : null}
+          </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}

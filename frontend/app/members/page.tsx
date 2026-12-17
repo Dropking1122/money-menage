@@ -12,6 +12,7 @@ type Member = {
 export default function MembersPage() {
   const { data, err, reload } = useLoad<Member[]>(() => api("/members?include_archived=1"));
   const [form, setForm] = useState({ name: "", relationship: "", birth_date: "", notes: "" });
+  const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
 
@@ -20,20 +21,37 @@ export default function MembersPage() {
     setFerr("");
     setMsg("");
     try {
-      await api("/members", {
-        json: {
-          name: form.name,
-          relationship: form.relationship || null,
-          birth_date: form.birth_date || null,
-          notes: form.notes || null,
-        },
-      });
-      setMsg("Anggota ditambahkan.");
+      const json = {
+        name: form.name,
+        relationship: form.relationship || null,
+        birth_date: form.birth_date || null,
+        notes: form.notes || null,
+      };
+      if (editId) {
+        await api(`/members/${editId}`, { method: "PUT", json });
+        setMsg("Anggota diperbarui.");
+      } else {
+        await api("/members", { json });
+        setMsg("Anggota ditambahkan.");
+      }
+      setEditId(null);
       setForm({ name: "", relationship: "", birth_date: "", notes: "" });
       reload();
     } catch (e: any) {
       setFerr(e.message);
     }
+  };
+
+  const startEdit = (m: Member) => {
+    setEditId(m.id);
+    setFerr("");
+    setMsg("");
+    setForm({
+      name: m.name,
+      relationship: m.relationship || "",
+      birth_date: m.birth_date || "",
+      notes: m.notes || "",
+    });
   };
 
   const archive = async (m: Member) => {
@@ -69,6 +87,7 @@ export default function MembersPage() {
                 <td className="muted">{m.birth_date || "—"}</td>
                 <td className="muted">{m.notes || "—"}</td>
                 <td className="right">
+                  <button className="ghost small" onClick={() => startEdit(m)}>Ubah</button>{" "}
                   {m.is_active ? <button className="ghost small" onClick={() => archive(m)}>Arsipkan</button> : <span className="tag">arsip</span>}
                 </td>
               </tr>
@@ -79,7 +98,7 @@ export default function MembersPage() {
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>Tambah anggota</h2>
+        <h2>{editId ? "Ubah anggota" : "Tambah anggota"}</h2>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -97,7 +116,10 @@ export default function MembersPage() {
             <label>Catatan</label>
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </div>
-          <div><button type="submit">Simpan</button></div>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", relationship: "", birth_date: "", notes: "" }); }}>Batal</button> : null}
+          </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}

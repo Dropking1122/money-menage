@@ -19,6 +19,7 @@ export default function SettingsPage() {
 
   const [fam, setFam] = useState({ name: "", currency: "", timezone: "" });
   const [cat, setCat] = useState({ name: "", kind: "expense" });
+  const [catEdit, setCatEdit] = useState<string | null>(null);
   const [exp, setExp] = useState({ kind: "transactions", format: "xlsx" });
   const [pw, setPw] = useState({ current: "", next: "" });
   const [msg, setMsg] = useState("");
@@ -51,10 +52,20 @@ export default function SettingsPage() {
   const addCat = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
-      await api("/categories", { json: cat });
+      if (catEdit) {
+        await api(`/categories/${catEdit}`, { method: "PUT", json: cat });
+      } else {
+        await api("/categories", { json: cat });
+      }
+      setCatEdit(null);
       setCat({ name: "", kind: cat.kind });
       reloadCats();
-    }, "Kategori ditambahkan.");
+    }, catEdit ? "Kategori diperbarui." : "Kategori ditambahkan.");
+  };
+
+  const editCat = (c: Category) => {
+    setCatEdit(c.id);
+    setCat({ name: c.name, kind: c.kind });
   };
 
   const delCat = (c: Category) => {
@@ -175,6 +186,7 @@ export default function SettingsPage() {
                   <td>{c.name}</td>
                   <td><span className={"tag " + c.kind}>{c.kind}</span></td>
                   <td className="right">
+                    <button className="ghost small" onClick={() => editCat(c)}>Ubah</button>{" "}
                     <button className="ghost small" onClick={() => delCat(c)}>Hapus</button>
                   </td>
                 </tr>
@@ -188,7 +200,10 @@ export default function SettingsPage() {
               <option value="expense">Pengeluaran</option>
               <option value="income">Pemasukan</option>
             </select>
-            <button type="submit" className="small">Tambah</button>
+            <button type="submit" className="small">{catEdit ? "Simpan" : "Tambah"}</button>
+            {catEdit ? (
+              <button type="button" className="ghost small" onClick={() => { setCatEdit(null); setCat({ name: "", kind: cat.kind }); }}>Batal</button>
+            ) : null}
           </form>
         </div>
 

@@ -31,6 +31,9 @@ export default function TransactionsPage() {
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState({ type: "", q: "", start: "", end: "" });
   const [page, setPage] = useState(1);
+  // editId = transaksi yang sedang diubah; editPosted menentukan jalur simpan (draft: PUT, posted: replace).
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editPosted, setEditPosted] = useState(false);
 
   const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
@@ -66,13 +69,55 @@ export default function TransactionsPage() {
       if (form.transaction_type === "transfer") payload.transfer_wallet_id = form.transfer_wallet_id;
       if (form.category_id) payload.category_id = form.category_id;
       if (form.member_id) payload.member_id = form.member_id;
-      await api("/transactions", { json: payload });
-      setMsg("Transaksi tersimpan.");
+      if (editId) {
+        if (editPosted) {
+          if (
+            !confirm(
+              "Transaksi ini sudah diposting. Menyimpan perubahan akan membatalkan transaksi lama (reversal) dan mencatat transaksi baru. Lanjutkan?"
+            )
+          )
+            return;
+          await api(`/transactions/${editId}/replace`, { method: "POST", json: payload });
+          setMsg("Transaksi diperbarui: transaksi lama dibatalkan, transaksi baru dicatat.");
+        } else {
+          await api(`/transactions/${editId}`, { method: "PUT", json: payload });
+          setMsg("Transaksi diperbarui.");
+        }
+      } else {
+        await api("/transactions", { json: payload });
+        setMsg("Transaksi tersimpan.");
+      }
+      setEditId(null);
+      setEditPosted(false);
       setForm({ ...EMPTY, wallet_id: form.wallet_id });
       reload();
     } catch (e: any) {
       setErr(e.message);
     }
+  };
+
+  const startEdit = (t: Tx) => {
+    setEditId(t.id);
+    setEditPosted(t.status === "posted");
+    setErr("");
+    setMsg("");
+    setForm({
+      transaction_type: t.transaction_type,
+      amount: t.amount,
+      wallet_id: t.wallet_id,
+      transfer_wallet_id: t.transfer_wallet_id || "",
+      category_id: t.category_id || "",
+      member_id: t.member_id || "",
+      transaction_date: t.transaction_date,
+      description: t.description || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEdit = () => {
+    setEditId(null);
+    setEditPosted(false);
+    setForm({ ...EMPTY, wallet_id: form.wallet_id });
   };
 
   const reverse = async (t: Tx) => {
@@ -112,7 +157,12 @@ export default function TransactionsPage() {
   return (
     <Shell title="Transaksi" subtitle="Catat pemasukan, pengeluaran, transfer antar dompet, dan penyesuaian.">
       <form className="card" onSubmit={submit}>
-        <h2>Tambah transaksi</h2>
+        <h2>{editId ? (editPosted ? "Ubah transaksi (sudah diposting)" : "Ubah transaksi (draft)") : "Tambah transaksi"}</h2>
+        {editId && editPosted ? (
+          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+            Menyimpan akan membatalkan transaksi lama lewat reversal lalu mencatat transaksi baru — jejak ledger tetap utuh.
+          </p>
+        ) : null}
         <div className="form">
           <div>
             <label>Jenis</label>
@@ -174,8 +224,9 @@ export default function TransactionsPage() {
             <label>Keterangan</label>
             <input value={form.description} onChange={set("description")} placeholder="Belanja mingguan" />
           </div>
-          <div>
-            <button type="submit">Simpan</button>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? <button type="button" className="ghost" onClick={cancelEdit}>Batal</button> : null}
           </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
@@ -227,8 +278,15 @@ export default function TransactionsPage() {
                   {money(t.amount)}
                 </td>
                 <td className="right">
+                  {t.transaction_type !== "reversal" && t.status !== "reversed" ? (
+                    <button className="ghost small" onClick={() => startEdit(t)}>Ubah</button>
+                  ) : null}{" "}
                   {t.status === "posted" ? (
-                    <button className="ghost small" onClick={() => reverse(t)}>Reversal</button>
+                    t.transaction_type !== "reversal" ? (
+                      <button className="ghost small" onClick={() => reverse(t)}>Reversal</button>
+                    ) : null
+                  ) : t.status === "draft" ? (
+                    <button className="small" onClick={() => postDraft(t)}>Posting</button>
                   ) : null}
                 </td>
               </tr>

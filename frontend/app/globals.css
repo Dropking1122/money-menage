@@ -659,6 +659,27 @@ html.theme-vt::view-transition-new(root) { animation: themeMorph .5s cubic-bezie
 .ok-line, .err-line { animation: rise .3s cubic-bezier(.22,1,.36,1) both; }
 .toast { animation: rise .34s cubic-bezier(.22,1,.36,1) both; }
 
+/* halaman Tentang */
+.about-brand { display: flex; align-items: center; gap: 14px; }
+.about-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.about-card { display: grid; gap: 4px; padding: 14px; align-content: start; }
+.about-card .tile-ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand); margin-bottom: 4px; }
+.about-card .tile-ico svg { width: 18px; height: 18px; }
+.about-card b { font-size: 14px; }
+.about-card small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.about-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.about-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; }
+.about-list svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--pos); }
+.card.about-link { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .2s; }
+.card.about-link .tile-ico { width: 38px; height: 38px; border-radius: 11px; flex: none; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.card.about-link .tile-ico svg { width: 18px; height: 18px; }
+.card.about-link b { display: block; font-size: 14px; }
+.card.about-link small { display: block; color: var(--muted); font-size: 12px; }
+.card.about-link > svg { width: 16px; height: 16px; margin-left: auto; color: var(--muted); transition: transform .2s ease, color .2s ease; }
+.card.about-link:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
+.card.about-link:hover > svg { transform: translateX(3px); color: var(--brand); }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

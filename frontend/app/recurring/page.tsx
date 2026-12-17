@@ -22,6 +22,7 @@ export default function RecurringPage() {
   });
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,13 +40,36 @@ export default function RecurringPage() {
         next_run_date: form.next_run_date,
       };
       if (form.transaction_type === "transfer") payload.transfer_wallet_id = form.transfer_wallet_id;
-      await api("/recurring", { json: payload });
-      setMsg("Transaksi rutin dibuat.");
-      setForm({ ...form, amount: "", description: "" });
+      if (editId) {
+        await api(`/recurring/${editId}`, { method: "PUT", json: payload });
+        setMsg("Transaksi rutin diperbarui.");
+        setEditId(null);
+        setForm({ ...form, amount: "", description: "" });
+      } else {
+        await api("/recurring", { json: payload });
+        setMsg("Transaksi rutin dibuat.");
+        setForm({ ...form, amount: "", description: "" });
+      }
       reload();
     } catch (e: any) {
       setFerr(e.message);
     }
+  };
+
+  const startEdit = (r: Recurring) => {
+    setEditId(r.id);
+    setFerr("");
+    setMsg("");
+    setForm({
+      transaction_type: r.transaction_type,
+      amount: r.amount,
+      wallet_id: r.wallet_id,
+      transfer_wallet_id: r.transfer_wallet_id || "",
+      category_id: r.category_id || "",
+      description: r.description || "",
+      frequency: r.frequency,
+      next_run_date: r.next_run_date,
+    });
   };
 
   const toggle = async (r: Recurring) => {
@@ -114,6 +138,7 @@ export default function RecurringPage() {
                 <td className="num">{money(r.amount)}</td>
                 <td>{r.is_active ? <span className="tag posted">aktif</span> : <span className="tag">nonaktif</span>}</td>
                 <td className="right">
+                  <button className="ghost small" onClick={() => startEdit(r)}>Ubah</button>{" "}
                   <button className="ghost small" onClick={() => toggle(r)}>{r.is_active ? "Matikan" : "Aktifkan"}</button>
                 </td>
               </tr>
@@ -124,7 +149,7 @@ export default function RecurringPage() {
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>Tambah rutin</h2>
+        <h2>{editId ? "Ubah rutin" : "Tambah rutin"}</h2>
         <div className="form">
           <div>
             <label>Jenis</label>
@@ -179,7 +204,12 @@ export default function RecurringPage() {
             <label>Keterangan</label>
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div><button type="submit">Simpan</button></div>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? (
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ ...form, amount: "", description: "" }); }}>Batal</button>
+            ) : null}
+          </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}

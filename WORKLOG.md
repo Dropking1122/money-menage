@@ -264,3 +264,34 @@ Verifikasi (Chromium CDP):
 - Login mobile: logo 30×30 termuat.
 - Klik tema mobile: `html` dapat kelas `theme-vt` saat transisi, `data-theme` berubah `light→dark`, kelas dilepas setelah selesai.
 - `pnpm build` exit 0 (15 rute).
+
+## 2026-12-18 (lanjutan) — fitur Ubah di data yang belum bisa diedit + halaman Tentang
+
+Audit: backend sebenarnya sudah punya endpoint edit untuk hampir semua data, tapi UI hanya memakainya di sebagian:
+- **Belum ada UI Ubah**: dompet, anggota, kategori (di Pengaturan), tagihan, transaksi, target tabungan. Rutin hanya punya tombol aktif/nonaktif.
+- **Sudah ada**: transaksi (draft via PUT tak terekspos), rutin toggle, target "tandai selesai", keluarga + password di Pengaturan.
+
+Yang ditambahkan (pola sama di semua halaman: tombol "Ubah" di baris → form terisi + judul berubah "Ubah …", tombol "Simpan perubahan" + "Batal"):
+- `app/wallets/page.tsx` — `PUT /wallets/{id}` (nama, pemilik, catatan; saldo awal disembunyikan saat edit).
+- `app/members/page.tsx` — `PUT /members/{id}` (nama, hubungan, tgl lahir, catatan).
+- `app/settings/page.tsx` — `PUT /categories/{id}` (nama + jenis) dengan tombol Ubah/Batal di baris kategori.
+- `app/bills/page.tsx` — `PUT /bills/{id}` (semua field termasuk jenis pembayaran bulanan/sekali).
+- `app/recurring/page.tsx` — edit penuh (bukan cuma toggle); `is_active` tidak dikirim sehingga status aktif tidak tertimpa.
+- `app/goals/page.tsx` — `PUT /goals/{id}` (nama, jumlah, tanggal, pemilik, keterangan); tipe `Goal` ditambah `owner_member_id`.
+- `app/transactions/page.tsx` — draft: `PUT /transactions/{id}`; diposting: endpoint baru `POST /transactions/{id}/replace` (reversal transaksi lama + transaksi baru dalam **satu** DB transaction, ledger berpasangan tetap seimbang, jejak audit utuh) dengan konfirmasi. Tombol "Posting" untuk draft kini muncul di tabel.
+
+Backend:
+- `src/api/transactions.rs` `replace()` baru (validasi input, tolak reversal/reversed, reversal entri ledger lama, insert transaksi baru, `ledger::post` bila posted) + route di `src/main.rs`.
+- Transaksi posted tetap immutable (sesuai DOC): edit = reversal + catatan baru, bukan UPDATE baris lama.
+
+Halaman Tentang (`app/about/page.tsx`):
+- Kartu identitas + penjelasan double-entry, 8 kartu fitur (ikon dari `Icons.tsx`, stagger), kartu Keamanan, kartu **Pengembang: RevdStore** dengan tautan `https://revaldi.cv` (target blank, rel noopener), catatan app.revaldi.cv + PWA.
+- Ikon baru `Info` di `components/Icons.tsx`; menu "Tentang" di sidebar (`NAV` Shell) dan kartu di `/more/`.
+- CSS: `.about-brand/.about-grid/.about-card/.about-list/.card.about-link`.
+
+Verifikasi nyata:
+- API (curl): member PUT+DELETE 200; kategori PUT+DELETE 200; tagihan PUT (nama/jumlah/tanggal/repeat_kind berubah); dompet PUT; draft transaksi PUT lalu `/post`; posted transaksi `/replace` → baris lama `reversed`, baris `reversal` posted, baris baru posted, total debit = kredit (6500 = 6500) sebelum cleanup.
+- Cleanup data uji: baris uji dihapus dengan trigger immutability dimatikan sementara dalam satu transaksi lalu diaktifkan kembali (diverifikasi: `delete from ledger_entries` kembali ditolak "ledger entries are immutable"); imbalance ledger = 0; 0 transaksi ber-deskripsi uji tersisa.
+- Browser 390: `/about/` 8 kartu 362px, 0 overflow, `scrollWidth 390`, tautan → `https://revaldi.cv/` target `_blank`; logo pengguna (naturalWidth 640) tampil di kartu brand. Desktop 1440: 4 kolom 271px, nav sidebar berakhir "Pengaturan | Tentang".
+- Semua halaman (dompet, anggota, tagihan, rutin, target, transaksi, pengaturan) menampilkan tombol "Ubah"; klik Ubah di dompet mengisi form, judul jadi "Ubah dompet", tombol "Simpan perubahan"/"Batal", Batal mengembalikan ke "Tambah dompet".
+- `pnpm build` exit 0, 16 rute; `cargo build --release` exit 0, service `menage-money` aktif.

@@ -19,29 +19,50 @@ export default function BillsPage() {
   const [form, setForm] = useState({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "", repeat_kind: "monthly" });
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFerr("");
     setMsg("");
     try {
-      await api("/bills", {
-        json: {
-          name: form.name,
-          amount: form.amount,
-          due_date: form.due_date,
-          wallet_id: form.wallet_id || null,
-          category_id: form.category_id || null,
-          notes: form.notes || null,
-          repeat_kind: form.repeat_kind,
-        },
-      });
-      setMsg("Tagihan ditambahkan.");
+      const json = {
+        name: form.name,
+        amount: form.amount,
+        due_date: form.due_date,
+        wallet_id: form.wallet_id || null,
+        category_id: form.category_id || null,
+        notes: form.notes || null,
+        repeat_kind: form.repeat_kind,
+      };
+      if (editId) {
+        await api(`/bills/${editId}`, { method: "PUT", json });
+        setMsg("Tagihan diperbarui.");
+      } else {
+        await api("/bills", { json });
+        setMsg("Tagihan ditambahkan.");
+      }
+      setEditId(null);
       setForm({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "", repeat_kind: form.repeat_kind });
       reload();
     } catch (e: any) {
       setFerr(e.message);
     }
+  };
+
+  const startEdit = (b: Bill) => {
+    setEditId(b.id);
+    setFerr("");
+    setMsg("");
+    setForm({
+      name: b.name,
+      amount: b.amount,
+      due_date: b.due_date,
+      wallet_id: b.wallet_id || "",
+      category_id: b.category_id || "",
+      notes: b.notes || "",
+      repeat_kind: b.repeat_kind,
+    });
   };
 
   const pay = async (b: Bill) => {
@@ -100,6 +121,7 @@ export default function BillsPage() {
                 <td><span className={"tag " + (b.status === "paid" ? "posted" : "unpaid")}>{b.status}</span></td>
                 <td className="right">
                   {b.status !== "paid" ? <button className="small" onClick={() => pay(b)}>Bayar</button> : null}{" "}
+                  <button className="ghost small" onClick={() => startEdit(b)}>Ubah</button>{" "}
                   <button className="ghost small" onClick={() => del(b)}>Hapus</button>
                 </td>
               </tr>
@@ -110,7 +132,7 @@ export default function BillsPage() {
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>Tambah tagihan</h2>
+        <h2>{editId ? "Ubah tagihan" : "Tambah tagihan"}</h2>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -149,7 +171,12 @@ export default function BillsPage() {
             <label>Catatan</label>
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </div>
-          <div><button type="submit">Simpan</button></div>
+          <div className="row">
+            <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
+            {editId ? (
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "", repeat_kind: form.repeat_kind }); }}>Batal</button>
+            ) : null}
+          </div>
         </div>
         {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}

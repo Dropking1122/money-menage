@@ -107,6 +107,7 @@ pub async fn run() {
         )
         .route("/transactions/{id}/post", post(api::transactions::post_tx))
         .route("/transactions/{id}/reverse", post(api::transactions::reverse))
+        .route("/transactions/{id}/replace", post(api::transactions::replace))
         .route(
             "/transactions/{id}/attachments",
             post(api::transactions::upload).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),

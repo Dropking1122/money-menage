@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api } from "@/lib/api";
-import { Chart, Chevron, Receipt, Repeat, Settings, Target, Users } from "@/components/Icons";
+import { Chart, Chevron, Info, Receipt, Repeat, Settings, Target, Users } from "@/components/Icons";
 
 const ITEMS = [
   { href: "/goals/", label: "Tabungan & Target", desc: "Alokasi dana ke target, tanpa dihitung pengeluaran.", Icon: Target },
@@ -12,6 +12,7 @@ const ITEMS = [
   { href: "/members/", label: "Anggota", desc: "Profil anggota keluarga, bukan akun login.", Icon: Users },
   { href: "/reports/", label: "Laporan", desc: "Arus kas, komposisi pengeluaran, saldo dompet.", Icon: Chart },
   { href: "/settings/", label: "Pengaturan", desc: "Keluarga, logo, kategori, export, backup, password.", Icon: Settings },
+  { href: "/about/", label: "Tentang aplikasi", desc: "Info aplikasi dan pengembang RevdStore.", Icon: Info },
 ];
 
 export default function MorePage() {
