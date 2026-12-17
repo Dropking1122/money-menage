@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api } from "@/lib/api";
+import { Chart, Chevron, Receipt, Repeat, Settings, Target, Users } from "@/components/Icons";
 
 const ITEMS = [
-  { href: "/goals/", label: "Tabungan & Target", desc: "Alokasi dana ke target, tanpa dihitung pengeluaran." },
-  { href: "/bills/", label: "Tagihan", desc: "Jatuh tempo, status bayar, catat sebagai pengeluaran." },
-  { href: "/recurring/", label: "Transaksi Rutin", desc: "Pemasukan/pengeluaran berulang yang diposting otomatis." },
-  { href: "/members/", label: "Anggota", desc: "Profil anggota keluarga, bukan akun login." },
-  { href: "/reports/", label: "Laporan", desc: "Arus kas, komposisi pengeluaran, saldo dompet." },
-  { href: "/settings/", label: "Pengaturan", desc: "Keluarga, kategori, export, backup, password." },
+  { href: "/goals/", label: "Tabungan & Target", desc: "Alokasi dana ke target, tanpa dihitung pengeluaran.", Icon: Target },
+  { href: "/bills/", label: "Tagihan", desc: "Jatuh tempo, status bayar, catat sebagai pengeluaran.", Icon: Receipt },
+  { href: "/recurring/", label: "Transaksi Rutin", desc: "Pemasukan/pengeluaran berulang yang diposting otomatis.", Icon: Repeat },
+  { href: "/members/", label: "Anggota", desc: "Profil anggota keluarga, bukan akun login.", Icon: Users },
+  { href: "/reports/", label: "Laporan", desc: "Arus kas, komposisi pengeluaran, saldo dompet.", Icon: Chart },
+  { href: "/settings/", label: "Pengaturan", desc: "Keluarga, logo, kategori, export, backup, password.", Icon: Settings },
 ];
 
 export default function MorePage() {
@@ -22,11 +23,15 @@ export default function MorePage() {
 
   return (
     <Shell title="Lainnya" subtitle="Menu lain.">
-      <div className="grid c2">
-        {ITEMS.map((i) => (
-          <Link key={i.href} href={i.href} className="card">
-            <h2 style={{ marginTop: 0 }}>{i.label}</h2>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>{i.desc}</p>
+      <div className="more-grid">
+        {ITEMS.map((i, n) => (
+          <Link key={i.href} href={i.href} className="card more-card stagger-item" style={{ ["--i" as any]: n }}>
+            <span className="tile-ico"><i.Icon /></span>
+            <span className="more-txt">
+              <b>{i.label}</b>
+              <small>{i.desc}</small>
+            </span>
+            <Chevron />
           </Link>
         ))}
       </div>

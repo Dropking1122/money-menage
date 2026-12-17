@@ -209,8 +209,8 @@ export default function TransactionsPage() {
             </tr>
           </thead>
           <tbody>
-            {(data?.items ?? []).map((t) => (
-              <tr key={t.id}>
+            {(data?.items ?? []).map((t, i) => (
+              <tr key={t.id} className="stagger-item" style={{ ["--i" as any]: i }}>
                 <td className="muted">{t.transaction_date}</td>
                 <td>
                   <span className={"tag " + t.transaction_type}>{t.transaction_type}</span>

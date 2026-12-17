@@ -246,3 +246,21 @@ Verifikasi (nyata, bukan asumsi):
 - Uji API: buat tagihan `monthly` → bayar → tagihan berikutnya (`2027-01-20`) otomatis dibuat; transaksi uji di-reverse lalu baris uji dihapus (ledger tetap balance). Uji logo: upload PNG → `GET /logo` 200 `image/png`; hapus → 404.
 - Uji UI (Chromium via CDP): upload logo di Pengaturan → sidebar `img` naturalWidth 256 di kotak 30px; klik "Hapus logo" → sidebar balik ke "M" **tanpa reload**, pesan "Logo dikembalikan ke huruf awal."; tagihan baru dari form tampil "tiap bulan".
 - Pengaturan desktop 1440: 2 kolom 549px, baris sejajar (bottom 308 / 692 / 916 / 1316), 0 elemen overflow. Mobile 390: kartu 362px, `scrollWidth == 390`, `.logo-pick` 332px.
+
+## 2026-12-18 — logo di mobile, animasi tambahan, menu Lainnya ber-ikon
+
+- **Logo belum berubah di mobile**: sidebar (tempat logo) `display:none` di mobile, dan appbar masih menampilkan `avatar` huruf awal. Fix: `.appbar-l .avatar.sm` diganti `<span className="brand-mark appbar-logo">` dengan gambar/fallback "M" yang sama (state `hasLogo`/`logoVer` dipakai bersama sidebar). CSS `.brand-mark.appbar-logo` 32px. Login mobile sudah benar (30px).
+- **Menu Lainnya (`app/more/page.tsx`)**: tiap kartu kini `Link.card.more-card` berisi ikon (`tile-ico` 40px, ikon dari `components/Icons.tsx`: Target, Receipt, Repeat, Users, Chart, Settings), judul, deskripsi, panah `Chevron`; `.more-grid` 2 kolom desktop / 1 kolom mobile; `stagger-item` berurutan. Catatan: `.card` adalah `<a>` sehingga aturan `a.card{display:block}` menang spesifisitas → selector harus `.card.more-card`.
+- **Animasi**:
+  - *morph*: `ThemeToggle` memakai View Transitions API (`document.startViewTransition`) + `html.theme-vt` → CSS `@keyframes themeMorph` `clip-path: circle()` tumbuh dari posisi tombol (`--vt-x/--vt-y`).
+  - *shared element*: `view-transition-name: brand` untuk `.side .brand-mark` dan `.appbar-logo` (ikut group `brand`).
+  - *stagger*: ditambahkan ke baris tabel dompet, tagihan, rutin, anggota, transaksi (sebelumnya hanya dashboard, laporan, grafik).
+  - *micro/layout*: transisi tekan `.btn/.icon/.chip/.fab:active{scale}`, `.fab:active` rotasi, `.list .item:active`, `.toast/.ok-line/.err-line` masuk `rise`.
+  - *rolling numbers* & *exit*: `Roll` (dashboard) dan `vtOut`/`vtIn` (transisi halaman) sudah ada sejak sebelumnya.
+
+Verifikasi (Chromium CDP):
+- Mobile 390 `/more/`: appbar logo `img` naturalWidth 256 di kotak 32×32; 6 kartu `display:flex` lebar 362 tinggi 70–83; ikon + chevron ada di semua; `animationName: staggerIn`; 0 overflow, `scrollWidth 390`.
+- Desktop 1440: grid 2 kolom (551px, tinggi 70), logo sidebar 256.
+- Login mobile: logo 30×30 termuat.
+- Klik tema mobile: `html` dapat kelas `theme-vt` saat transisi, `data-theme` berubah `light→dark`, kelas dilepas setelah selesai.
+- `pnpm build` exit 0 (15 rute).

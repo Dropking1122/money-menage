@@ -68,8 +68,8 @@ export default function WalletsPage() {
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((w) => (
-              <tr key={w.id} style={w.is_active ? undefined : { opacity: 0.55 }}>
+            {(data ?? []).map((w, i) => (
+              <tr key={w.id} className="stagger-item" style={{ ["--i" as any]: i, ...(w.is_active ? {} : { opacity: 0.55 }) }}>
                 <td>
                   {w.name}
                   {w.description ? <div className="muted" style={{ fontSize: 12 }}>{w.description}</div> : null}

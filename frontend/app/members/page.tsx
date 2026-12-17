@@ -62,8 +62,8 @@ export default function MembersPage() {
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((m) => (
-              <tr key={m.id} style={m.is_active ? undefined : { opacity: 0.55 }}>
+            {(data ?? []).map((m, i) => (
+              <tr key={m.id} className="stagger-item" style={{ ["--i" as any]: i, ...(m.is_active ? {} : { opacity: 0.55 }) }}>
                 <td>{m.name}</td>
                 <td className="muted">{m.relationship || "—"}</td>
                 <td className="muted">{m.birth_date || "—"}</td>

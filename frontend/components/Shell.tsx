@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { Pwa } from "./Pwa";
 import { BellMenu } from "./Bell";
@@ -37,13 +37,27 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   useEffect(() => {
     setTheme((document.documentElement.dataset.theme as Theme) || "light");
   }, []);
+  const btn = useRef<HTMLButtonElement>(null);
   const flip = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    applyTheme(next);
+    const apply = () => {
+      setTheme(next);
+      applyTheme(next);
+    };
+    const d: any = document;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!d.startViewTransition || reduce) return apply();
+    // Morph lingkaran dari tombol tema: View Transitions API + clip-path di CSS (html.theme-vt).
+    const r = btn.current?.getBoundingClientRect();
+    if (r) {
+      document.documentElement.style.setProperty("--vt-x", r.left + r.width / 2 + "px");
+      document.documentElement.style.setProperty("--vt-y", r.top + r.height / 2 + "px");
+    }
+    document.documentElement.classList.add("theme-vt");
+    d.startViewTransition(apply).finished.finally(() => document.documentElement.classList.remove("theme-vt"));
   };
   return (
-    <button className={"icon " + className} onClick={flip} aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"} title="Ganti tema">
+    <button ref={btn} className={"icon " + className} onClick={flip} aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"} title="Ganti tema">
       {theme === "dark" ? <Sun /> : <Moon />}
     </button>
   );
@@ -122,7 +136,13 @@ export function Shell({
       <main className="main">
         <header className="appbar">
           <div className="appbar-l">
-            <span className="avatar sm">{initial}</span>
+            <span className="brand-mark appbar-logo">
+              {hasLogo ? (
+                <img key={logoVer} src={`/api/logo?v=${logoVer}`} alt="" onError={() => setHasLogo(false)} />
+              ) : (
+                "M"
+              )}
+            </span>
             <div className="title">
               {title}
               {subtitle ? <small>{subtitle}</small> : null}

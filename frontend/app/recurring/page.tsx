@@ -105,8 +105,8 @@ export default function RecurringPage() {
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((r) => (
-              <tr key={r.id}>
+            {(data ?? []).map((r, i) => (
+              <tr key={r.id} className="stagger-item" style={{ ["--i" as any]: i }}>
                 <td>{r.description || "—"}</td>
                 <td><span className={"tag " + r.transaction_type}>{r.transaction_type}</span></td>
                 <td className="muted">{r.frequency} / {r.interval_count}</td>

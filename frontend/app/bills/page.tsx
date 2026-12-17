@@ -86,8 +86,8 @@ export default function BillsPage() {
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((b) => (
-              <tr key={b.id}>
+            {(data ?? []).map((b, i) => (
+              <tr key={b.id} className="stagger-item" style={{ ["--i" as any]: i }}>
                 <td>
                   {b.name}
                   {b.notes ? <div className="muted" style={{ fontSize: 12 }}>{b.notes}</div> : null}
