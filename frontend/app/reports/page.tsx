@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
-import { Donut, FlowChart, Ring } from "@/components/Charts";
+import { Bars, Donut, FlowChart, Ring } from "@/components/Charts";
+import { ChevronDown, Filter } from "@/components/Icons";
 import { api, money } from "@/lib/api";
 
 type Summary = {
@@ -20,51 +21,101 @@ type Charts = {
 type Reconcile = { debit: string; credit: string; difference: string; balanced: boolean; accounts: { code: string; name: string; account_type: string; debit: string; credit: string; balance: string }[] };
 type MemberRow = { member: string | null; income: string; expense: string };
 
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const PRESETS = [
+  { id: "1m", label: "Bulan ini", r: () => { const n = new Date(); return [iso(new Date(n.getFullYear(), n.getMonth(), 1)), iso(n)]; } },
+  { id: "3m", label: "3 bulan", r: () => { const n = new Date(); return [iso(new Date(n.getFullYear(), n.getMonth() - 2, 1)), iso(n)]; } },
+  { id: "1y", label: "1 tahun", r: () => { const n = new Date(); return [iso(new Date(n.getFullYear(), 0, 1)), iso(n)]; } },
+  { id: "all", label: "Semua", r: () => ["", ""] },
+];
+
 export default function ReportsPage() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [interval, setInterval] = useState("month");
+  const [wallet, setWallet] = useState("");
+  const [member, setMember] = useState("");
+  const [preset, setPreset] = useState("all");
+  const [showFilter, setShowFilter] = useState(false);
+
+  const wl = useLoad<{ id: string; name: string }[]>(() => api("/wallets"));
+  const ml = useLoad<{ id: string; name: string }[]>(() => api("/members"));
 
   const qs = new URLSearchParams();
   if (start) qs.set("start", start);
   if (end) qs.set("end", end);
+  if (wallet) qs.set("wallet", wallet);
+  if (member) qs.set("member", member);
   qs.set("interval", interval);
+  const q = qs.toString();
 
-  const { data: s, err: serr } = useLoad<Summary>(() => api("/reports/summary?" + qs.toString()), [start, end]);
-  const { data: c, err: cerr } = useLoad<Charts>(() => api("/reports/charts?" + qs.toString()), [start, end, interval]);
+  const { data: s, err: serr } = useLoad<Summary>(() => api("/reports/summary?" + q), [q]);
+  const { data: c, err: cerr } = useLoad<Charts>(() => api("/reports/charts?" + q), [q]);
   const { data: rec } = useLoad<Reconcile>(() => api("/reports/reconciliation"));
-  const { data: mem } = useLoad<MemberRow[]>(() => api("/reports/members?" + qs.toString()), [start, end]);
+  const { data: mem } = useLoad<MemberRow[]>(() => api("/reports/members?" + q), [q]);
+
+  const applyPreset = (id: string) => {
+    setPreset(id);
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    const [a, b] = p.r();
+    setStart(a); setEnd(b);
+  };
+
+  const activeFilters = [wallet, member].filter(Boolean).length + (start || end ? 1 : 0);
 
   return (
-    <Shell title="Laporan" subtitle="Arus kas, komposisi, tabungan, dan rekonsiliasi ledger.">
-      <div className="card">
-        <div className="form">
-          <div>
-            <label>Dari</label>
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
-          </div>
-          <div>
-            <label>Sampai</label>
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
-          </div>
-          <div>
-            <label>Kelompokkan</label>
-            <select value={interval} onChange={(e) => setInterval(e.target.value)}>
-              <option value="day">Harian</option>
-              <option value="week">Mingguan</option>
-              <option value="month">Bulanan</option>
-              <option value="year">Tahunan</option>
-            </select>
-          </div>
-          <div>
-            <button className="ghost block" onClick={() => { setStart(""); setEnd(""); }}>Reset</button>
-          </div>
-        </div>
+    <Shell title="Laporan" subtitle={s ? `${s.start} — ${s.end}` : "Arus kas, komposisi, tabungan"}>
+      <div className="chips">
+        {PRESETS.map((p) => (
+          <button key={p.id} className={"chip" + (preset === p.id ? " on" : "")} onClick={() => applyPreset(p.id)}>{p.label}</button>
+        ))}
+        <button className={"chip" + (showFilter ? " on" : "")} onClick={() => setShowFilter(!showFilter)}>
+          <Filter /> Filter{activeFilters ? ` (${activeFilters})` : ""}
+        </button>
       </div>
 
+      {showFilter ? (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="form">
+            <div><label>Dari</label><input type="date" value={start} onChange={(e) => { setStart(e.target.value); setPreset(""); }} /></div>
+            <div><label>Sampai</label><input type="date" value={end} onChange={(e) => { setEnd(e.target.value); setPreset(""); }} /></div>
+            <div>
+              <label>Dompet</label>
+              <select value={wallet} onChange={(e) => setWallet(e.target.value)}>
+                <option value="">Semua dompet</option>
+                {(wl.data ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label>Anggota</label>
+              <select value={member} onChange={(e) => setMember(e.target.value)}>
+                <option value="">Semua anggota</option>
+                {(ml.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label>Kelompokkan</label>
+              <select value={interval} onChange={(e) => setInterval(e.target.value)}>
+                <option value="day">Harian</option>
+                <option value="week">Mingguan</option>
+                <option value="month">Bulanan</option>
+                <option value="year">Tahunan</option>
+              </select>
+            </div>
+            <div>
+              <button className="ghost block" onClick={() => { setStart(""); setEnd(""); setWallet(""); setMember(""); setPreset("all"); }}>
+                Reset filter
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {serr ? <p className="err">{serr}</p> : null}
+
       {s ? (
-        <div className="grid c4" style={{ marginTop: 14 }}>
+        <div className="grid c4">
           <div className="card stat"><div className="label">Pemasukan</div><div className="value pos sm">{money(s.income)}</div></div>
           <div className="card stat"><div className="label">Pengeluaran</div><div className="value neg sm">{money(s.expense)}</div></div>
           <div className="card stat"><div className="label">Transfer</div><div className="value sm">{money(s.transfer)}</div></div>
@@ -74,24 +125,29 @@ export default function ReportsPage() {
 
       {cerr ? <p className="err">{cerr}</p> : null}
 
-      <div className="grid c2" style={{ marginTop: 14 }}>
-        <div className="card">
-          <div className="row">
-            <h2>Arus kas</h2>
-            <span className="push muted" style={{ fontSize: 12 }}>
-              {c?.cash_flow.length ? `${c.cash_flow.length} periode` : ""}
-            </span>
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="row">
+          <h2>Arus kas</h2>
+          <div className="legend row push">
+            <span className="row"><i className="dot" style={{ background: "var(--pos)" }} /> Masuk</span>
+            <span className="row"><i className="dot" style={{ background: "var(--neg)" }} /> Keluar</span>
           </div>
-          <FlowChart rows={c?.cash_flow ?? []} />
         </div>
+        <FlowChart rows={c?.cash_flow ?? []} height={190} />
+      </div>
 
+      <div className="grid c2" style={{ marginTop: 14 }}>
         <div className="card">
           <h2>Pengeluaran per kategori</h2>
           <Donut rows={c?.expenses_by_category ?? []} />
+          <div className="hr" />
+          <Bars rows={c?.expenses_by_category ?? []} max={6} />
         </div>
 
         <div className="card">
           <h2>Saldo per dompet</h2>
+          <Bars rows={(c?.wallets ?? []).map((w) => ({ name: w.name, amount: w.balance }))} max={10} />
+          <div className="hr" />
           <div className="list">
             {(c?.wallets ?? []).map((w) => (
               <div className="item" key={w.id}>
@@ -121,9 +177,7 @@ export default function ReportsPage() {
             ))}
           </div>
         </div>
-      </div>
 
-      <div className="grid c2" style={{ marginTop: 14 }}>
         <div className="card">
           <h2>Progres tabungan</h2>
           <div className="list">
@@ -142,16 +196,18 @@ export default function ReportsPage() {
             {(c?.savings ?? []).length === 0 ? <p className="empty">Belum ada target tabungan.</p> : null}
           </div>
         </div>
+      </div>
 
-        <div className="card">
-          <div className="row">
-            <h2>Rekonsiliasi ledger</h2>
-            {rec ? (
-              <span className={"tag push " + (rec.balanced ? "posted" : "expense")}>
-                {rec.balanced ? "seimbang" : "selisih " + money(rec.difference)}
-              </span>
-            ) : null}
-          </div>
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="row">
+          <h2>Rekonsiliasi ledger</h2>
+          {rec ? (
+            <span className={"tag push " + (rec.balanced ? "posted" : "expense")}>
+              {rec.balanced ? "seimbang" : "selisih " + money(rec.difference)}
+            </span>
+          ) : null}
+        </div>
+        <div style={{ overflowX: "auto" }}>
           <table>
             <thead>
               <tr><th>Akun</th><th className="num">Debit</th><th className="num">Kredit</th><th className="num">Saldo</th></tr>
@@ -170,12 +226,12 @@ export default function ReportsPage() {
               ))}
             </tbody>
           </table>
-          {rec ? (
-            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-              Total debit {money(rec.debit)} = kredit {money(rec.credit)}. Selisih {money(rec.difference)}.
-            </p>
-          ) : null}
         </div>
+        {rec ? (
+          <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            Total debit {money(rec.debit)} = kredit {money(rec.credit)}. Selisih {money(rec.difference)}.
+          </p>
+        ) : null}
       </div>
     </Shell>
   );

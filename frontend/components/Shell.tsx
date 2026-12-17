@@ -5,22 +5,23 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Pwa } from "./Pwa";
-import { Chart, Home, Moon, Plus, Receipt, Settings, Sun, Target, Wallet } from "./Icons";
+import { BellMenu } from "./Bell";
+import { Chart, Grid, Home, Moon, Plus, Receipt, Sun, Wallet } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Ringkasan", Icon: Home },
   { href: "/transactions/", label: "Transaksi", Icon: Receipt },
   { href: "/wallets/", label: "Dompet", Icon: Wallet },
-  { href: "/goals/", label: "Tabungan", Icon: Target },
+  { href: "/goals/", label: "Tabungan", Icon: Chart },
   { href: "/bills/", label: "Tagihan", Icon: Receipt },
   { href: "/recurring/", label: "Rutin", Icon: Receipt },
-  { href: "/members/", label: "Anggota", Icon: Target },
+  { href: "/members/", label: "Anggota", Icon: Chart },
   { href: "/reports/", label: "Laporan", Icon: Chart },
-  { href: "/settings/", label: "Pengaturan", Icon: Settings },
+  { href: "/settings/", label: "Pengaturan", Icon: Grid },
 ];
 
-// 4 tab + slot FAB di tengah; sisanya di halaman Lainnya.
-const TABS = [NAV[0], NAV[1], null, NAV[3], NAV[4]] as const;
+// 5 tab penuh, tanpa slot kosong. FAB mengambang di atas nav.
+const TABS = [NAV[0], NAV[1], NAV[2], NAV[7], { href: "/more/", label: "Lainnya", Icon: Grid }];
 
 export type Theme = "light" | "dark";
 
@@ -34,8 +35,7 @@ export function applyTheme(t: Theme) {
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const [theme, setTheme] = useState<Theme>("light");
   useEffect(() => {
-    const cur = (document.documentElement.dataset.theme as Theme) || "light";
-    setTheme(cur);
+    setTheme((document.documentElement.dataset.theme as Theme) || "light");
   }, []);
   const flip = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
@@ -74,10 +74,15 @@ export function Shell({
     location.href = "/login/";
   };
 
+  const initial = (email || "M").charAt(0).toUpperCase();
+
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand">MENAGE</div>
+        <div className="brand">
+          <span className="brand-mark">M</span>
+          MENAGE
+        </div>
         {NAV.map((n) => (
           <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""}>
             <n.Icon />
@@ -85,7 +90,10 @@ export function Shell({
           </Link>
         ))}
         <div className="spacer" />
-        <div className="who">{email}</div>
+        <div className="who">
+          <span className="avatar sm">{initial}</span>
+          {email}
+        </div>
         <div className="row">
           <ThemeToggle />
           <button className="ghost small" onClick={logout}>Keluar</button>
@@ -93,15 +101,19 @@ export function Shell({
       </aside>
 
       <main className="main">
-        <div className="appbar">
-          <div className="title">
-            {title}
-            {subtitle ? <small>{subtitle}</small> : null}
+        <header className="appbar">
+          <div className="appbar-l">
+            <span className="avatar sm">{initial}</span>
+            <div className="title">
+              {title}
+              {subtitle ? <small>{subtitle}</small> : null}
+            </div>
           </div>
           <div className="acts">
+            <BellMenu />
             <ThemeToggle />
           </div>
-        </div>
+        </header>
 
         <div className="head">
           <div>
@@ -109,6 +121,7 @@ export function Shell({
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
           <div className="actions">
+            <BellMenu />
             <Link href="/add/" className="btn small">
               <Plus /> Transaksi
             </Link>
@@ -123,17 +136,13 @@ export function Shell({
 
       <Pwa />
 
-      <nav className="mobile-nav">
-        {TABS.map((n, i) =>
-          n === null ? (
-            <span key={"slot" + i} className="slot" />
-          ) : (
-            <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""}>
-              <n.Icon />
-              {n.label}
-            </Link>
-          )
-        )}
+      <nav className="mobile-nav" aria-label="Navigasi utama">
+        {TABS.map((n) => (
+          <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
+            <n.Icon />
+            <span>{n.label}</span>
+          </Link>
+        ))}
       </nav>
     </div>
   );

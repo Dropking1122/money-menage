@@ -122,3 +122,46 @@ Infra:
 Verifikasi: `cargo test` 4/4 lulus; `cargo build --release` bersih (warning unused import lama); `pnpm build` sukses (15 rute); `systemctl is-active menage-money` active; `GET /api/health` ok; header keamanan tampil di `curl -sI`; seluruh halaman 200 tanpa teks `.err`; dark mode terverifikasi `bg rgb(10,17,32)`; unggah bukti 3MB → 200; posting draf → 200; `POST /transactions` lewat halaman `/add/` tersimpan; `ledger_imbalance` 0.
 
 Catatan alat: `read_file` mengembalikan prefix `N|`. Saat menyalin hasilnya lewat `execute_code`, prefix itu harus dibuang (`re.sub(r'(?m)^\d+\|','',s)`) sebelum ditulis balik, kalau tidak file jadi rusak.
+
+## 2026-12-17 (lanjutan 2) — bottom nav, header, dashboard, grafik, bell tagihan, filter
+
+Bottom nav:
+- `Shell.tsx`: `TABS` jadi 5 tab penuh (`Ringkasan · Transaksi · Dompet · Laporan · Lainnya`), hapus slot `null` yang meninggalkan celah kosong di tengah. FAB tetap mengambang (`position: fixed`, kanan bawah) — tidak lagi menempati sel grid.
+- `globals.css`: grid `repeat(5, minmax(0,1fr))`, indikator aktif `::before` (bar 26×3 di atas tab), ikon naik 1px saat aktif, label ellipsis, `:active` scale .9.
+- **Bug overflow horizontal ditemukan & diperbaiki**: `.list .item` (flex) dan `.grid > *` tidak punya `min-width: 0`, sehingga baris nominal `white-space: nowrap` memaksa lebar layout 561px pada viewport 390px (`documentElement.scrollWidth` 561 vs `clientWidth` 390). Fix: `min-width: 0` pada `.list`, `.list .item`, `.list .item > div`, `.grid > *`, `.main`, `.app > *`; plus `overflow-x: hidden` pada `html, body` di media mobile. Hasil: `scrollWidth == clientWidth == 390`.
+
+Header:
+- `.head` (desktop): `h1` 26px/760, `align-items: flex-end`, tombol aksi dapat glow halus.
+- `.appbar` (mobile): background `panel 82%` + `backdrop-filter: blur(18px) saturate(1.3)`, shadow tipis, avatar gradien brand 32px, ikon 36px, state `.on` untuk bell.
+
+Dashboard (`app/page.tsx`):
+- Chip rentang waktu (`Bulan ini / 3 bulan / 1 tahun / Semua`) — sebelumnya tidak ada.
+- Hero baru: `hero-2` dengan glow beranimasi (`@keyframes float`), total aset besar, ring rasio pengeluaran, sparkline, pill "Tersedia / Dialokasikan / dompet".
+- Tiga kartu statistik dengan sparkline masing-masing + efek hover `lift`.
+- Kartu arus kas, donut pengeluaran + bar proporsi, target tabungan (ring + bar tipis), tagihan terdekat, transaksi terakhir, quick action 3 kartu.
+
+Grafik (`components/Charts.tsx`):
+- `FlowChart`: kurva Catmull-Rom → bezier (`smooth()`), area gradient ganda, grid dashed, animasi `draw` (pakai `pathLength={1}` agar timing konsisten), titik pulse di ujung garis pemasukan, label tanggal lokal `id-ID`.
+- `Donut`: segmen animasi bertahap (`animationDelay` per segmen), angka total di tengah (`.donut-mid`).
+- `Bars`: bar horizontal beranimasi (`@keyframes grow`) — dipakai di dashboard & laporan.
+- `Spark`: sparkline baru untuk kartu statistik.
+- `Ring`: tetap, dipakai hero + target tabungan.
+
+Notifikasi bell (`components/Bell.tsx` baru + `Icons.tsx`):
+- Ikon `Bell`, `Close`, `Filter`, `ChevronDown`, `Grid`, `Check`, `Search`, `Upload`, `Camera`, `Users`, `Repeat`, `Download`, `Menu` ditambahkan.
+- Bell mengambil `GET /reports/overview` (sekali saat mount), filter `status === 'unpaid'`, badge = jumlah tagihan jatuh tempo ≤7 hari.
+- Panel: nama tagihan, label relatif ("hari ini", "besok", "lewat N hari", "N hari lagi"), nominal, total ≤7 hari, tombol ke `/bills/`. Klik luar menutup (`sheet-back`). Ditempatkan absolut terhadap tombol, lebar `calc(100vw - 72px)` maks 360px di mobile — tidak menutupi seluruh layar, tidak overflow.
+- Tagihan uji untuk verifikasi badge dibuat lalu dihapus: `86fde6c3-…` (`DELETE /bills/{id}` → `{"ok":true}`).
+
+Filter (`app/reports/page.tsx`):
+- Chip preset (`Bulan ini / 3 bulan / 1 tahun / Semua`) + chip "Filter (n)".
+- Panel filter: rentang tanggal, dompet, anggota, granularitas (`day|week|month|year`), tombol reset. Semua parameter diteruskan ke `reports/summary|charts|members` (`wallet`, `member`, `interval`).
+- `GET /reports/overview` sekarang menerima query (`start`, `end`, `interval`, `wallet`, `member`, `category`) — sebelumnya parameter diabaikan (`backend/src/api/reports.rs`, handler `overview`).
+
+Verifikasi:
+- `pnpm build` exit 0 (15 rute); `cargo build --release` exit 0; `systemctl restart menage-money` → `active`.
+- `GET /reports/overview` default & dengan `start=2026-12-01&end=2026-12-31&interval=month` → 200, `income 2000000.00`, bills/goals terisi.
+- Browser 390×844 DPR 1–3: `scrollWidth == clientWidth == 390` di **11 route**, `.err` kosong semua, nav 5 tab rata `x = 2, 79, 156, 234, 311` (lebar 77 tiap tab), badge bell `1` saat ada tagihan 2 hari, panel bell `x 16 right 334` (tidak overflow).
+- Desktop 1280×900: `.side` tampil, `.mobile-nav`/`.fab` `none`, `head h1` 33px, 1 `svg.chart`, sparkline, donut, 4 chip. Dark mode: `bg rgb(10,17,32)`, kartu `rgb(18,28,44)`, border `rgb(34,48,74)`.
+
+Catatan alat: `pnpm add` gagal karena `ERR_PNPM_IGNORED_BUILDS` (sharp) — jangan tambah dependensi; `@types/react-dom` sudah ada tapi `createPortal` tetap tidak dipakai (portal dibatalkan, panel absolut cukup).

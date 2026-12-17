@@ -288,9 +288,12 @@ pub async fn savings(State(state): State<AppState>, user: AuthUser) -> AppResult
     }).collect()))
 }
 
-pub async fn overview(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
-    let q: HashMap<String, String> = HashMap::new();
-    let summary = summary(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
+pub async fn overview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> AppResult<Json<Value>> {
+    let summary = summary(State(state.clone()), user.clone(), Query(q)).await?.0;
     let recent: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, Option<String>, Option<String>, String)>(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, t.description, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
