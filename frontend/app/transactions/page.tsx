@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
 import { api, money, today } from "@/lib/api";
 
@@ -29,7 +29,7 @@ export default function TransactionsPage() {
   const [form, setForm] = useState({ ...EMPTY });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const [filter, setFilter] = useState({ type: "", q: "", start: "", end: "" });
+  const [filter, setFilter] = useState({ type: "", q: "", start: "", end: "", member: "" });
   const [page, setPage] = useState(1);
   // editId = transaksi yang sedang diubah; editPosted menentukan jalur simpan (draft: PUT, posted: replace).
   const [editId, setEditId] = useState<string | null>(null);
@@ -39,8 +39,15 @@ export default function TransactionsPage() {
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
   const { data: members } = useLoad<Member[]>(() => api("/members"));
 
+  // Dipakai tautan dari kartu saldo pribadi di dashboard: /transactions/?member=<id>
+  useEffect(() => {
+    const m = new URLSearchParams(window.location.search).get("member");
+    if (m) setFilter((f) => ({ ...f, member: m }));
+  }, []);
+
   const qs = new URLSearchParams();
   if (filter.type) qs.set("type", filter.type);
+  if (filter.member) qs.set("member_id", filter.member);
   if (filter.q) qs.set("q", filter.q);
   if (filter.start) qs.set("start", filter.start);
   if (filter.end) qs.set("end", filter.end);
@@ -49,7 +56,7 @@ export default function TransactionsPage() {
 
   const { data, err: lerr, reload } = useLoad<{ items: Tx[]; total: number }>(
     () => api("/transactions?" + qs.toString()),
-    [filter.type, filter.q, filter.start, filter.end, page]
+    [filter.type, filter.q, filter.start, filter.end, filter.member, page]
   );
 
   const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
@@ -238,6 +245,10 @@ export default function TransactionsPage() {
           <h2>Riwayat</h2>
           <div className="push row">
             <input style={{ width: 140 }} placeholder="Cari keterangan" value={filter.q} onChange={(e) => { setPage(1); setFilter({ ...filter, q: e.target.value }); }} />
+            <select style={{ width: 120 }} value={filter.member} onChange={(e) => { setPage(1); setFilter({ ...filter, member: e.target.value }); }}>
+              <option value="">Semua anggota</option>
+              {(members ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
             <select style={{ width: 130 }} value={filter.type} onChange={(e) => { setPage(1); setFilter({ ...filter, type: e.target.value }); }}>
               <option value="">Semua jenis</option>
               <option value="income">Pemasukan</option>

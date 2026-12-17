@@ -41,8 +41,13 @@ struct Filter {
 
 impl Filter {
     fn new(q: &HashMap<String, String>) -> Self {
-        let id = |k: &str| q.get(k).and_then(|v| Uuid::parse_str(v).ok());
-        Self { wallet: id("wallet_id"), member: id("member_id"), category: id("category_id") }
+        // terima dua gaya nama parameter: pendek (wallet/member/category) dan panjang (wallet_id/...)
+        let id = |a: &str, b: &str| {
+            q.get(a)
+                .or_else(|| q.get(b))
+                .and_then(|v| Uuid::parse_str(v).ok())
+        };
+        Self { wallet: id("wallet_id", "wallet"), member: id("member_id", "member"), category: id("category_id", "category") }
     }
 }
 
@@ -75,25 +80,42 @@ pub async fn summary(
     let expense = sum("expense").await?;
     let transfer = sum("transfer").await?;
 
+    // Aset mengikuti filter: dompet terpilih dan/atau dompet milik anggota terpilih.
     let (assets, allocated, free): (Decimal, Decimal, Decimal) = sqlx::query_as(
         "select
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
                       join ledger_accounts a on a.id = e.account_id
                       join wallets w on w.id = a.wallet_id
-                      where w.family_id = $1), 0),
-            coalesce((select sum(amount) from goal_allocations where family_id = $1 and status = 'active'), 0),
+                      where w.family_id = $1
+                        and ($2::uuid is null or w.id = $2)
+                        and ($3::uuid is null or w.owner_member_id = $3)), 0),
+            coalesce((select sum(ga.amount) from goal_allocations ga
+                      join wallets w on w.id = ga.wallet_id
+                      where ga.family_id = $1 and ga.status = 'active'
+                        and ($2::uuid is null or w.id = $2)
+                        and ($3::uuid is null or w.owner_member_id = $3)), 0),
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
                       join ledger_accounts a on a.id = e.account_id
                       join wallets w on w.id = a.wallet_id
-                      where w.family_id = $1), 0)
-            - coalesce((select sum(amount) from goal_allocations where family_id = $1 and status = 'active'), 0)",
+                      where w.family_id = $1
+                        and ($2::uuid is null or w.id = $2)
+                        and ($3::uuid is null or w.owner_member_id = $3)), 0)
+            - coalesce((select sum(ga.amount) from goal_allocations ga
+                      join wallets w on w.id = ga.wallet_id
+                      where ga.family_id = $1 and ga.status = 'active'
+                        and ($2::uuid is null or w.id = $2)
+                        and ($3::uuid is null or w.owner_member_id = $3)), 0)",
     )
-    .bind(user.family_id)
+    .bind(user.family_id).bind(f.wallet).bind(f.member)
     .fetch_one(&state.pool)
     .await?;
 
-    let wallets: i64 = sqlx::query_scalar("select count(*) from wallets where family_id = $1 and is_active")
-        .bind(user.family_id).fetch_one(&state.pool).await?;
+    let wallets: i64 = sqlx::query_scalar(
+        "select count(*) from wallets where family_id = $1 and is_active
+           and ($2::uuid is null or id = $2) and ($3::uuid is null or owner_member_id = $3)",
+    )
+    .bind(user.family_id).bind(f.wallet).bind(f.member)
+    .fetch_one(&state.pool).await?;
 
     let balance_check: Option<Decimal> = sqlx::query_scalar(
         "select sum(debit) - sum(credit) from ledger_entries where family_id = $1",
@@ -284,6 +306,92 @@ pub async fn savings(State(state): State<AppState>, user: AuthUser) -> AppResult
             "id": id, "name": name, "status": status, "target_amount": target,
             "target_date": due, "allocated": allocated,
             "remaining": (target - allocated).max(Decimal::ZERO), "percent": percent
+        })
+    }).collect()))
+}
+
+
+/// Ringkasan per anggota untuk kartu geser (saldo pribadi, dompet miliknya, arus kas periode).
+pub async fn people(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> AppResult<Json<Vec<Value>>> {
+    let (start, end) = dates(&q);
+    let rows: Vec<(Uuid, String, Option<String>, Decimal, Decimal, Decimal, Decimal, i64)> = sqlx::query_as(
+        "select m.id, m.name, m.relationship,
+            coalesce((select sum(e.debit - e.credit) from ledger_entries e
+                      join ledger_accounts a on a.id = e.account_id
+                      join wallets w on w.id = a.wallet_id
+                      where w.family_id = $1 and w.owner_member_id = m.id and w.is_active), 0),
+            coalesce((select sum(ga.amount) from goal_allocations ga
+                      join wallets w on w.id = ga.wallet_id
+                      where ga.family_id = $1 and ga.status = 'active' and w.owner_member_id = m.id), 0),
+            coalesce((select sum(t.amount) from transactions t
+                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+                        and t.transaction_type = 'income' and t.transaction_date between $2 and $3), 0),
+            coalesce((select sum(t.amount) from transactions t
+                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+                        and t.transaction_type = 'expense' and t.transaction_date between $2 and $3), 0),
+            (select count(*) from transactions t
+                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+                        and t.transaction_date between $2 and $3)
+         from family_members m
+         where m.family_id = $1 and m.is_active
+         order by m.name",
+    )
+    .bind(user.family_id).bind(start).bind(end)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let wallets: Vec<(Uuid, Uuid, String, String, Decimal, Decimal, Decimal)> = sqlx::query_as(
+        "select w.owner_member_id, w.id, w.name, w.type,
+            coalesce((select sum(e.debit - e.credit) from ledger_entries e
+                      join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0),
+            coalesce((select sum(ga.amount) from goal_allocations ga
+                      where ga.wallet_id = w.id and ga.status = 'active'), 0),
+            coalesce((select sum(e.debit - e.credit) from ledger_entries e
+                      join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0)
+            - coalesce((select sum(ga.amount) from goal_allocations ga
+                      where ga.wallet_id = w.id and ga.status = 'active'), 0)
+         from wallets w
+         where w.family_id = $1 and w.is_active and w.owner_member_id is not null
+         order by w.name",
+    )
+    .bind(user.family_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut by_owner: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    for (owner, id, name, t, balance, allocated, free_balance) in wallets {
+        by_owner.entry(owner).or_default().push(json!({
+            "id": id, "name": name, "type": t,
+            "balance": balance, "allocated": allocated, "free_balance": free_balance
+        }));
+    }
+
+    let goals: Vec<(Uuid, String, Decimal, Decimal)> = sqlx::query_as(
+        "select g.owner_member_id, g.name, g.target_amount,
+            coalesce((select sum(a.amount) from goal_allocations a where a.goal_id = g.id and a.status = 'active'), 0)
+         from savings_goals g where g.family_id = $1 and g.status = 'active' and g.owner_member_id is not null
+         order by g.created_at desc",
+    )
+    .bind(user.family_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut goals_by_owner: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    for (owner, name, target_amount, allocated) in goals {
+        goals_by_owner.entry(owner).or_default().push(json!({
+            "name": name, "target_amount": target_amount, "allocated": allocated
+        }));
+    }
+
+    Ok(Json(rows.into_iter().map(|(id, name, relationship, balance, allocated, income, expense, tx_count)| {
+        json!({
+            "id": id, "name": name, "relationship": relationship,
+            "balance": balance, "allocated": allocated, "free_balance": balance - allocated,
+            "income": income, "expense": expense, "net": income - expense, "transaction_count": tx_count,
+            "wallets": by_owner.remove(&id).unwrap_or_default(),
+            "goals": goals_by_owner.remove(&id).unwrap_or_default(),
         })
     }).collect()))
 }

@@ -19,6 +19,14 @@ type Overview = {
   goals: { id: string; name: string; target_amount: string; allocated: string }[];
 };
 
+type Person = {
+  id: string; name: string; relationship: string | null;
+  balance: string; allocated: string; free_balance: string;
+  income: string; expense: string; net: string; transaction_count: number;
+  wallets: { id: string; name: string; type: string; balance: string; allocated: string; free_balance: string }[];
+  goals: { name: string; target_amount: string; allocated: string }[];
+};
+
 type Charts = {
   cash_flow: { period: string; income: string; expense: string }[];
   expenses_by_category: { name: string; amount: string }[];
@@ -78,6 +86,26 @@ export default function Dashboard() {
   const qstr = qs.toString();
   const { data, err } = useLoad<Overview>(() => api("/reports/overview?" + qstr), [qstr]);
   const { data: ch } = useLoad<Charts>(() => api("/reports/charts?" + qstr), [qstr]);
+  const { data: people } = useLoad<Person[]>(() => api("/reports/people?" + qstr), [qstr]);
+
+  const [slide, setSlide] = useState(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrollToSlide = (i: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const child = el.children[i] as HTMLElement | undefined;
+    if (child) el.scrollTo({ left: child.offsetLeft - el.offsetLeft, behavior: "smooth" });
+  };
+  const onSlide = () => {
+    const el = trackRef.current;
+    if (!el) return;
+    let best = 0, dist = Infinity;
+    [...el.children].forEach((c, i) => {
+      const d = Math.abs((c as HTMLElement).offsetLeft - el.offsetLeft - el.scrollLeft);
+      if (d < dist) { dist = d; best = i; }
+    });
+    setSlide(best);
+  };
 
   const s = data?.summary;
   const flow = ch?.cash_flow ?? [];
@@ -102,27 +130,108 @@ export default function Dashboard() {
         ))}
       </div>
 
-      <div className="card hero hero-2 vt-hero">
-        <div className="hero-glow" aria-hidden="true" />
-        <div className="hero-glow two" aria-hidden="true" />
-        <div className="hero-top">
-          <div>
-            <div className="label">Total uang/aset</div>
-            <div className="value big"><Roll value={Number(s?.total_assets ?? 0)} /></div>
-            <div className="hero-sub">Tersedia {money(s?.free_balance)}</div>
-          </div>
-          <div className="hero-ring">
-            <Ring percent={ratio} size={56} label="" />
-            <small>dipakai</small>
+      <div className="hero-slider" ref={trackRef} onScroll={onSlide} aria-label="Saldo keluarga dan pribadi">
+        <div className="hero-slide">
+          <div className="card hero hero-2 vt-hero">
+            <div className="hero-glow" aria-hidden="true" />
+            <div className="hero-glow two" aria-hidden="true" />
+            <div className="hero-top">
+              <div>
+                <div className="label">Total uang/aset keluarga</div>
+                <div className="value big"><Roll value={Number(s?.total_assets ?? 0)} /></div>
+                <div className="hero-sub">Tersedia {money(s?.free_balance)}</div>
+              </div>
+              <div className="hero-ring">
+                <Ring percent={ratio} size={56} label="" />
+                <small>dipakai</small>
+              </div>
+            </div>
+            <Spark values={flow.length > 1 ? flow.map((f) => Number(f.income) - Number(f.expense)) : [0, net]} tone="rgba(255,255,255,.9)" />
+            <div className="hero-foot">
+              <span className="pill-soft">Disimpan {short(Number(s?.allocated ?? 0))}</span>
+              <span className="pill-soft">{s?.active_wallets ?? 0} dompet</span>
+              <span className="pill-soft">Sisa {short(Number(s?.net ?? 0))}</span>
+            </div>
           </div>
         </div>
-        <Spark values={flow.length > 1 ? flow.map((f) => Number(f.income) - Number(f.expense)) : [0, net]} tone="rgba(255,255,255,.9)" />
-        <div className="hero-foot">
-          <span className="pill-soft">Disimpan {short(Number(s?.allocated ?? 0))}</span>
-          <span className="pill-soft">{s?.active_wallets ?? 0} dompet</span>
-          <span className="pill-soft">Sisa {short(Number(s?.net ?? 0))}</span>
-        </div>
+
+        {(people ?? []).map((p) => (
+          <div className="hero-slide" key={p.id}>
+            <div className="card hero hero-2 person">
+              <div className="hero-glow" aria-hidden="true" />
+              <div className="hero-glow two" aria-hidden="true" />
+              <div className="hero-top">
+                <div>
+                  <div className="label">
+                    Saldo pribadi · {p.name}
+                    {p.relationship ? <span className="pill-soft" style={{ marginLeft: 6 }}>{p.relationship}</span> : null}
+                  </div>
+                  <div className="value big"><Roll value={Number(p.balance)} /></div>
+                  <div className="hero-sub">Tersedia {money(p.free_balance)}</div>
+                </div>
+              </div>
+              <div className="person-detail">
+                <div className="person-row">
+                  <span>Masuk</span>
+                  <b className="pos">+{money(p.income)}</b>
+                </div>
+                <div className="person-row">
+                  <span>Keluar</span>
+                  <b className="neg">−{money(p.expense)}</b>
+                </div>
+                <div className="person-row">
+                  <span>Selisih</span>
+                  <b className={Number(p.net) >= 0 ? "pos" : "neg"}>
+                    {Number(p.net) >= 0 ? "+" : "−"}{money(Math.abs(Number(p.net)))}
+                  </b>
+                </div>
+                {(p.wallets ?? []).length ? (
+                  <div className="person-section">
+                    <small>Dompet milik {p.name}</small>
+                    {p.wallets.map((w) => (
+                      <div className="person-row sub" key={w.id}>
+                        <span>{w.name} <em className="muted">· {w.type === "personal" ? "pribadi" : "bersama"}</em></span>
+                        <b>{money(w.balance)}</b>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="person-section">
+                    <small>Dompet pribadi</small>
+                    <div className="muted" style={{ fontSize: 12.5 }}>Belum ada dompet pribadi milik {p.name}.</div>
+                  </div>
+                )}
+                {(p.goals ?? []).length ? (
+                  <div className="person-section">
+                    <small>Target milik {p.name}</small>
+                    {p.goals.map((g) => (
+                      <div className="person-row sub" key={g.name}>
+                        <span>{g.name}</span>
+                        <b>{money(g.allocated)} <em className="muted">/ {short(Number(g.target_amount))}</em></b>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="person-foot">
+                  {p.transaction_count} catatan pada periode ini
+                  <Link href={`/transactions/?member=${p.id}`} className="link-arrow">Lihat <Chevron /></Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
+
+      {(people ?? []).length ? (
+        <div className="slider-dots">
+          <button className={"dot-btn" + (slide === 0 ? " on" : "")} onClick={() => scrollToSlide(0)} aria-label="Saldo keluarga">Keluarga</button>
+          {(people ?? []).map((p, i) => (
+            <button key={p.id} className={"dot-btn" + (slide === i + 1 ? " on" : "")} onClick={() => scrollToSlide(i + 1)} aria-label={`Saldo ${p.name}`}>
+              {p.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="grid c3 compact" style={{ marginTop: 12 }}>
         <div className="card stat tile pos">

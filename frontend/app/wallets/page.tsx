@@ -16,6 +16,8 @@ export default function WalletsPage() {
   const [form, setForm] = useState({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" });
   const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  // Filter pemilik: "" = semua, "shared" = dompet bersama, atau id anggota untuk saldo pribadinya.
+  const [owner, setOwner] = useState("");
   const [ferr, setFerr] = useState("");
 
   const submit = async (e: React.FormEvent) => {
@@ -78,10 +80,30 @@ export default function WalletsPage() {
     }
   };
 
+  const shown = (data ?? []).filter((w) =>
+    owner === "" ? true : owner === "shared" ? !w.owner_member_id : w.owner_member_id === owner
+  );
+  const sumBalance = shown.reduce((a, w) => a + Number(w.balance), 0);
+  const sumFree = shown.reduce((a, w) => a + Number(w.free_balance), 0);
+  const ownerLabel = owner === "" ? "semua dompet" : owner === "shared" ? "dompet bersama" : (members ?? []).find((m) => m.id === owner)?.name || "pribadi";
+
   return (
     <Shell title="Dompet" subtitle="Kas, rekening, dan dompet digital. Saldo dihitung dari ledger.">
+      <div className="chips">
+        <button className={"chip" + (owner === "" ? " on" : "")} onClick={() => setOwner("")}>Semua</button>
+        <button className={"chip" + (owner === "shared" ? " on" : "")} onClick={() => setOwner("shared")}>Bersama</button>
+        {(members ?? []).map((m) => (
+          <button key={m.id} className={"chip" + (owner === m.id ? " on" : "")} onClick={() => setOwner(m.id)}>{m.name}</button>
+        ))}
+      </div>
+
       <div className="card">
-        <h2>Dompet</h2>
+        <div className="row">
+          <h2>Dompet · {ownerLabel}</h2>
+          <span className="push muted" style={{ fontSize: 13 }}>
+            Saldo {money(sumBalance)} · tersedia {money(sumFree)}
+          </span>
+        </div>
         {err ? <p className="err">{err}</p> : null}
         <div className="tw"><table>
           <thead>
@@ -96,7 +118,7 @@ export default function WalletsPage() {
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((w, i) => (
+            {shown.map((w, i) => (
               <tr key={w.id} className="stagger-item" style={{ ["--i" as any]: i, ...(w.is_active ? {} : { opacity: 0.55 }) }}>
                 <td>
                   {w.name}
@@ -113,7 +135,7 @@ export default function WalletsPage() {
                 </td>
               </tr>
             ))}
-            {(data ?? []).length === 0 ? <tr><td colSpan={7} className="muted">Belum ada dompet.</td></tr> : null}
+            {shown.length === 0 ? <tr><td colSpan={7} className="muted">Tidak ada dompet untuk filter ini.</td></tr> : null}
           </tbody>
         </table></div>
       </div>

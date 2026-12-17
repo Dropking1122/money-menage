@@ -127,6 +127,7 @@ pub async fn run() {
         .route("/recurring", get(api::recurring::list).post(api::recurring::create))
         .route("/recurring/{id}", put(api::recurring::update))
         .route("/recurring/run", post(api::recurring::run_now))
+        .route("/reports/people", get(api::reports::people))
         .route("/reports/overview", get(api::reports::overview))
         .route("/reports/summary", get(api::reports::summary))
         .route("/reports/cash-flow", get(api::reports::cash_flow))

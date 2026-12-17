@@ -295,3 +295,22 @@ Verifikasi nyata:
 - Browser 390: `/about/` 8 kartu 362px, 0 overflow, `scrollWidth 390`, tautan → `https://revaldi.cv/` target `_blank`; logo pengguna (naturalWidth 640) tampil di kartu brand. Desktop 1440: 4 kolom 271px, nav sidebar berakhir "Pengaturan | Tentang".
 - Semua halaman (dompet, anggota, tagihan, rutin, target, transaksi, pengaturan) menampilkan tombol "Ubah"; klik Ubah di dompet mengisi form, judul jadi "Ubah dompet", tombol "Simpan perubahan"/"Batal", Batal mengembalikan ke "Tambah dompet".
 - `pnpm build` exit 0, 16 rute; `cargo build --release` exit 0, service `menage-money` aktif.
+
+## 2026-12-18 (lanjutan 2) — saldo pribadi: perbaikan filter laporan + kartu geser di dashboard
+
+**Akar masalah "tidak bisa filter / lihat saldo pribadi"**
+1. Backend `reports.rs` `Filter::new` membaca `wallet_id`, `member_id`, `category_id`, sedangkan halaman Laporan mengirim `wallet`, `member`. Akibatnya filter Dompet/Anggota di Laporan tidak pernah berpengaruh (selalu data keluarga). Diperbaiki: `Filter::new` menerima kedua nama (`wallet`/`wallet_id`, dst.).
+2. `summary()` menghitung `total_assets`, `allocated`, `free_balance`, `active_wallets` selalu untuk seluruh keluarga, tidak ikut filter dompet/anggota. Diperbaiki: semua kueri aset/alokasi/jumlah dompet dibatasi `w.id = $2` dan `w.owner_member_id = $3` bila filter diisi → "Total aset" di Laporan kini = saldo pribadi saat Anggota dipilih.
+3. Halaman Dompet tidak punya filter pemilik sama sekali. Ditambah chips Semua / Bersama / tiap anggota + ringkasan "Saldo … · tersedia …" untuk filter terpilih.
+4. Transaksi belum mengenal parameter anggota; tautan dari kartu pribadi menuju `/transactions/?member=<id>` dan halaman Transaksi membaca parameter itu (select Anggota ikut terisi, query `member_id`).
+
+**Endpoint baru**: `GET /reports/people?start&end` (`reports::people`) — per anggota aktif: `balance`, `allocated`, `free_balance`, `income`, `expense`, `net`, `transaction_count`, `wallets[]` (dompet miliknya + saldo/tersedia), `goals[]` (target miliknya + teralokasi). Saldo = ledger dompet ber-`owner_member_id = anggota`; arus kas = transaksi `member_id = anggota` pada periode.
+
+**Dashboard (`app/page.tsx`)**: kartu hero jadi slider horizontal scroll-snap (`hero-slider` / `hero-slide`) + tombol dot nama (`slider-dots`): slide 1 "Keluarga" (seperti sebelumnya), lalu satu slide per anggota berjudul "Saldo pribadi · {nama}" berisi saldo besar (Roll), tersedia, masuk / keluar / selisih periode, daftar dompet miliknya, target miliknya, jumlah catatan + tautan "Lihat" ke transaksi anggota tsb. `onScroll` menghitung slide aktif; klik dot memakai `scrollTo` ke `offsetLeft` slide. CSS `align-items:start` supaya tiap kartu setinggi isinya (keluarga 204px vs pribadi 284–302px di mobile 390).
+
+Verifikasi:
+- API: `/reports/summary?member=<REVD>` → total_assets 1618000, free 1618000, expense 382000, active_wallets 1; alias `member_id` sama. `/reports/people` → REVD balance 1618000, wallets [REVD], expense 382000, tx 1.
+- Browser 390: slider 3 slide (362px/slide), `scrollWidth 1086`, klik dot REVD → `scrollLeft 362`, dot aktif pindah, slide menampilkan "Saldo pribadi · REVD … Rp 1.618.000 … DOMpet REVD · pribadi … 1 catatan"; scroll manual ke slide 3 → dot "Uji Anggota" aktif. `documentElement.scrollWidth` tetap 390.
+- `/transactions/?member=<REVD>` → select Anggota terpilih REVD, 1 baris (transaksi REVD). `/wallets/` chips: Semua / Bersama / Uji Anggota / REVD; pilih REVD → 1 dompet, "Saldo Rp 1.618.000"; pilih Bersama → 2 dompet bersama.
+- Laporan: pilih Anggota REVD → Pemasukan Rp 0, Pengeluaran Rp 382.000, Total aset Rp 1.618.000, chip "Filter (1)".
+- Desktop 1440: slider 3 slide lebar 1112, dot sama. `pnpm build` exit 0 (16 rute), `cargo build --release` exit 0, service aktif.

@@ -680,6 +680,34 @@ html.theme-vt::view-transition-new(root) { animation: themeMorph .5s cubic-bezie
 .card.about-link:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
 .card.about-link:hover > svg { transform: translateX(3px); color: var(--brand); }
 
+/* kartu saldo geser: keluarga + tiap anggota (saldo pribadi) */
+.hero-slider { display: flex; align-items: start; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scroll-behavior: smooth; }
+.hero-slider::-webkit-scrollbar { display: none; }
+.hero-slide { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+.hero-slide .hero { min-height: 0; }
+.hero.person .pos { color: #a8f0c8; }
+.hero.person .neg { color: #ffc4bf; }
+.person-detail { position: relative; margin-top: 12px; display: grid; gap: 6px; font-size: 13px; }
+.person-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.person-row span { color: rgba(255,255,255,.78); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-row b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.person-row.sub { font-size: 12.5px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.14); }
+.person-row.sub em { font-style: normal; }
+.person-section { margin-top: 6px; display: grid; gap: 4px; }
+.person-section > small { font-size: 10.5px; letter-spacing: .5px; text-transform: uppercase; color: rgba(255,255,255,.6); font-weight: 700; }
+.person-section .muted { color: rgba(255,255,255,.66); }
+.person-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px;
+  font-size: 11.5px; color: rgba(255,255,255,.68); }
+.person-foot .link-arrow { color: #fff; font-size: 12px; }
+.slider-dots { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 2px 0; }
+.slider-dots::-webkit-scrollbar { display: none; }
+.dot-btn { flex: none; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 99px;
+  padding: 4px 11px; font-size: 12px; font-weight: 650; cursor: pointer;
+  transition: background .2s, color .2s, border-color .2s, transform .16s cubic-bezier(.22,1,.36,1); }
+.dot-btn.on { background: var(--brand); border-color: transparent; color: #fff; }
+.dot-btn:active { transform: scale(.95); }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
