@@ -73,6 +73,13 @@ pub async fn run() {
         .route("/auth/password", put(auth::change_password))
         .route("/family", get(api::family::get).put(api::family::update))
         .route("/family/settings", get(api::family::settings).put(api::family::update_settings))
+        .route(
+            "/family/logo",
+            post(api::family::upload_logo)
+                .delete(api::family::delete_logo)
+                .layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route("/logo", get(api::family::logo))
         .route("/activity", get(api::family::activity))
         .route("/members", get(api::members::list).post(api::members::create))
         .route(

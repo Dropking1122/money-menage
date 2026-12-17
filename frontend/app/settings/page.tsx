@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const [pw, setPw] = useState({ current: "", next: "" });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [logoVer, setLogoVer] = useState(0);
 
   useEffect(() => {
     if (family) setFam({ name: family.name, currency: family.currency, timezone: family.timezone });
@@ -79,6 +80,27 @@ export default function SettingsPage() {
     }, "Backup dibuat.");
   };
 
+  const uploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    await run(async () => {
+      await api("/family/logo", { method: "POST", body: fd });
+      setLogoVer(Date.now());
+      window.dispatchEvent(new Event("logo-changed"));
+    }, "Logo diganti.");
+    e.target.value = "";
+  };
+
+  const resetLogo = () => {
+    run(async () => {
+      await api("/family/logo", { method: "DELETE" });
+      setLogoVer(Date.now());
+      window.dispatchEvent(new Event("logo-changed"));
+    }, "Logo dikembalikan ke huruf awal.");
+  };
+
   const changePw = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
@@ -92,7 +114,7 @@ export default function SettingsPage() {
       {msg ? <p className="ok">{msg}</p> : null}
       {err ? <p className="err">{err}</p> : null}
 
-      <div className="grid c2">
+      <div className="grid c2 settings-grid">
         <form className="card" onSubmit={saveFamily}>
           <h2>Keluarga</h2>
           <div className="form">
@@ -112,6 +134,23 @@ export default function SettingsPage() {
           </div>
         </form>
 
+        <div className="card">
+          <h2>Logo aplikasi</h2>
+          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+            Tampil di sidebar, halaman masuk, dan halaman Lainnya. PNG, JPG, atau WEBP, maksimal 2MB.
+          </p>
+          <div className="logo-pick">
+            <span className="brand-mark lg">
+              <img src={"/api/logo?v=" + logoVer} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+            </span>
+            <label className="btn small">
+              Pilih gambar
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} hidden />
+            </label>
+            <button type="button" className="ghost small" onClick={resetLogo}>Hapus logo</button>
+          </div>
+        </div>
+
         <form className="card" onSubmit={changePw}>
           <h2>Ganti password admin</h2>
           <div className="form">
@@ -129,7 +168,7 @@ export default function SettingsPage() {
 
         <div className="card">
           <h2>Kategori</h2>
-          <div className="tw"><table>
+          <div className="tw mid"><table>
             <tbody>
               {(cats ?? []).map((c) => (
                 <tr key={c.id}>
@@ -215,9 +254,9 @@ export default function SettingsPage() {
           </table></div>
         </div>
 
-        <div className="card wide">
+        <div className="card span-all">
           <h2>Aktivitas terakhir</h2>
-          <div className="tw"><table>
+          <div className="tw tall"><table>
             <tbody>
               {(activity ?? []).map((a) => (
                 <tr key={a.id}>

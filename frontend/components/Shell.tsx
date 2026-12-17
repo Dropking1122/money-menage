@@ -60,6 +60,19 @@ export function Shell({
 }) {
   const path = usePathname();
   const [email, setEmail] = useState("");
+  // Logo bisa diganti di Pengaturan; /api/logo 404 kalau belum diatur -> jatuh ke huruf "M".
+  const [hasLogo, setHasLogo] = useState(true);
+  const [logoVer, setLogoVer] = useState(0);
+
+  // Pengaturan memicu event ini setelah logo diganti/dihapus supaya sidebar ikut berubah tanpa reload.
+  useEffect(() => {
+    const onLogo = () => {
+      setHasLogo(true);
+      setLogoVer(Date.now());
+    };
+    window.addEventListener("logo-changed", onLogo);
+    return () => window.removeEventListener("logo-changed", onLogo);
+  }, []);
 
   useEffect(() => {
     api<{ user: { email: string } }>("/auth/me")
@@ -80,7 +93,13 @@ export function Shell({
     <div className="app">
       <aside className="side">
         <div className="brand">
-          <span className="brand-mark">M</span>
+          <span className="brand-mark">
+            {hasLogo ? (
+              <img key={logoVer} src={`/api/logo?v=${logoVer}`} alt="" onError={() => setHasLogo(false)} />
+            ) : (
+              "M"
+            )}
+          </span>
           MENAGE
         </div>
         {NAV.map((n) => (

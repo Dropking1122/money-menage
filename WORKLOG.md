@@ -232,3 +232,17 @@ Verifikasi:
 - Grafik dashboard mobile: `svg.flow` 332×162, path garis `d` 112/110 karakter, area 130/128, label `01 Des` & `17 Des`. Laporan desktop garis 133/85, mobile 133/85.
 - Pengaturan desktop 1440: `grid-template-columns 549px 549px`, kartu `Keluarga 210px`, `Kategori 884px`, `Aktivitas 1745px` (tinggi isi, tidak dipaksa seragam), `scrollWidth == clientWidth`.
 - `/more/` mobile: tombol 362px `display:flex`; desktop `display:none`.
+
+## 2026-12-17 (lanjutan 6) — tagihan bulanan, logo bisa diganti, pengaturan desktop rapi
+
+- **Tagihan berulang**: migrasi `backend/migrations/0002_bill_repeat.sql` menambah `bills.repeat_kind` (`once`/`monthly`, default `once`). `api/bills.rs`: input create/update menerima `repeat_kind` (validasi `once|monthly`), struct + semua `select`/`returning` ikut membawa kolomnya. `POST /bills/:id/pay` dalam transaksi yang sama menyisipkan tagihan bulan berikutnya (tanggal +1 bulan lewat `chrono::Months`, fallback +28 hari) dan mengembalikan `next_bill_id`.
+- **Frontend tagihan** (`app/bills/page.tsx`): select "Jenis pembayaran" (default *Tiap bulan (otomatis dibuat lagi)* / *Sekali bayar*), label kecil `tiap bulan` / `sekali bayar` di tiap baris, pesan setelah bayar: "Dibayar. Tagihan bulan depan sudah disiapkan otomatis."
+- **Logo aplikasi**: `api/family.rs` menambah `POST /family/logo` (multipart PNG/JPG/WEBP maks 2MB, disimpan di `{uploads}/logo.<ext>`, varian lain dihapus), `DELETE /family/logo`, dan `GET /logo` **publik** (dipakai halaman login + sidebar; 404 pakai `Cache-Control: no-store` supaya tidak ter-cache). Tanpa tabel DB: satu keluarga satu logo, cukup file.
+- **UI logo**: Shell menampilkan `<img src="/api/logo">` di `.brand-mark` dengan fallback huruf "M", dan mendengar event `logo-changed` supaya sidebar berubah tanpa reload. Halaman login memakai gambar yang sama (disembunyikan kalau 404). Pengaturan dapat kartu "Logo aplikasi" (preview 64px, tombol Pilih gambar / Hapus logo). CSS baru: `.brand-mark`, `.brand-mark.lg`, `.logo-pick`, `.grid > .span-all`.
+- **Pengaturan desktop**: `.grid.settings-grid { align-items: stretch }` + kartu `display:flex; flex-direction:column` sehingga tiap baris kartu sejajar bawah; `.tw.mid` (200px) untuk daftar Kategori, `.tw.tall` (320px) untuk Aktivitas → kartu tidak lagi menjulang 900–1700px. Subjudul appbar `small` diberi ellipsis supaya teks panjang tidak terpotong di tengah huruf pada mobile.
+
+Verifikasi (nyata, bukan asumsi):
+- `cargo build --release` + restart `menage-money`; `bills.repeat_kind` ada di Postgres.
+- Uji API: buat tagihan `monthly` → bayar → tagihan berikutnya (`2027-01-20`) otomatis dibuat; transaksi uji di-reverse lalu baris uji dihapus (ledger tetap balance). Uji logo: upload PNG → `GET /logo` 200 `image/png`; hapus → 404.
+- Uji UI (Chromium via CDP): upload logo di Pengaturan → sidebar `img` naturalWidth 256 di kotak 30px; klik "Hapus logo" → sidebar balik ke "M" **tanpa reload**, pesan "Logo dikembalikan ke huruf awal."; tagihan baru dari form tampil "tiap bulan".
+- Pengaturan desktop 1440: 2 kolom 549px, baris sejajar (bottom 308 / 692 / 916 / 1316), 0 elemen overflow. Mobile 390: kartu 362px, `scrollWidth == 390`, `.logo-pick` 332px.

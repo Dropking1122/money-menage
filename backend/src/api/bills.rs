@@ -21,6 +21,7 @@ pub struct Bill {
     pub wallet_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub notes: Option<String>,
+    pub repeat_kind: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -31,7 +32,7 @@ pub async fn list(
 ) -> AppResult<Json<Vec<Bill>>> {
     let status = q.get("status").filter(|v| !v.is_empty()).cloned();
     let rows = sqlx::query_as::<_, Bill>(
-        "select id, name, amount, due_date, status, wallet_id, category_id, notes, created_at
+        "select id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at
          from bills where family_id = $1 and ($2::text is null or status = $2)
          order by due_date",
     )
@@ -50,6 +51,17 @@ pub struct BillInput {
     pub wallet_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
     pub notes: Option<String>,
+    /// "monthly" = setelah dibayar, tagihan bulan berikutnya dibuat otomatis.
+    pub repeat_kind: Option<String>,
+}
+
+fn repeat_of(v: &Option<String>) -> AppResult<&str> {
+    let k = v.as_deref().unwrap_or("once");
+    if k == "once" || k == "monthly" {
+        Ok(k)
+    } else {
+        Err(AppError::BadRequest("repeat_kind must be once or monthly".into()))
+    }
 }
 
 pub async fn create(
@@ -60,10 +72,11 @@ pub async fn create(
     if input.name.trim().is_empty() || input.amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("name and positive amount required".into()));
     }
+    let repeat = repeat_of(&input.repeat_kind)?;
     let row = sqlx::query_as::<_, Bill>(
-        "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes)
-         values ($1,$2,$3,$4,$5,$6,$7)
-         returning id, name, amount, due_date, status, wallet_id, category_id, notes, created_at",
+        "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes, repeat_kind)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)
+         returning id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at",
     )
     .bind(user.family_id)
     .bind(input.name.trim())
@@ -72,6 +85,7 @@ pub async fn create(
     .bind(input.wallet_id)
     .bind(input.category_id)
     .bind(input.notes)
+    .bind(repeat)
     .fetch_one(&state.pool)
     .await?;
     crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.create", "bill", Some(row.id), json!({})).await;
@@ -84,11 +98,12 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<BillInput>,
 ) -> AppResult<Json<Bill>> {
+    let repeat = repeat_of(&input.repeat_kind)?;
     let row = sqlx::query_as::<_, Bill>(
         "update bills set name = $1, amount = $2, due_date = $3, wallet_id = $4, category_id = $5,
-            notes = $6, updated_at = now()
-         where id = $7 and family_id = $8
-         returning id, name, amount, due_date, status, wallet_id, category_id, notes, created_at",
+            notes = $6, repeat_kind = $7, updated_at = now()
+         where id = $8 and family_id = $9
+         returning id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at",
     )
     .bind(input.name.trim())
     .bind(input.amount)
@@ -96,6 +111,7 @@ pub async fn update(
     .bind(input.wallet_id)
     .bind(input.category_id)
     .bind(input.notes)
+    .bind(repeat)
     .bind(id)
     .bind(user.family_id)
     .fetch_optional(&state.pool)
@@ -117,7 +133,7 @@ pub async fn pay(
     Json(input): Json<PayInput>,
 ) -> AppResult<Json<Value>> {
     let bill = sqlx::query_as::<_, Bill>(
-        "select id, name, amount, due_date, status, wallet_id, category_id, notes, created_at
+        "select id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at
          from bills where id = $1 and family_id = $2",
     )
     .bind(id)
@@ -166,9 +182,32 @@ pub async fn pay(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // Bulanan: siapkan tagihan periode berikutnya (tanggal sama bulan depan, di-clamp ke akhir bulan).
+    let mut next_id: Option<Uuid> = None;
+    if bill.repeat_kind == "monthly" {
+        let next_due = bill
+            .due_date
+            .checked_add_months(chrono::Months::new(1))
+            .unwrap_or(bill.due_date + chrono::Duration::days(28));
+        next_id = Some(
+            sqlx::query_scalar(
+                "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes, repeat_kind)
+                 values ($1,$2,$3,$4,$5,$6,$7,'monthly') returning id",
+            )
+            .bind(user.family_id)
+            .bind(&bill.name)
+            .bind(bill.amount)
+            .bind(next_due)
+            .bind(bill.wallet_id)
+            .bind(bill.category_id)
+            .bind(&bill.notes)
+            .fetch_one(&mut *tx)
+            .await?,
+        );
+    }
     tx.commit().await?;
     crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.pay", "bill", Some(id), json!({"transaction_id": tx_id})).await;
-    Ok(Json(json!({"ok": true, "transaction_id": tx_id})))
+    Ok(Json(json!({"ok": true, "transaction_id": tx_id, "next_bill_id": next_id})))
 }
 
 pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {

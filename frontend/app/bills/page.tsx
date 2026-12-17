@@ -7,6 +7,7 @@ import { api, money, today } from "@/lib/api";
 type Bill = {
   id: string; name: string; amount: string; due_date: string; status: string;
   wallet_id: string | null; category_id: string | null; notes: string | null;
+  repeat_kind: "once" | "monthly";
 };
 type Wallet = { id: string; name: string };
 type Category = { id: string; name: string; kind: string };
@@ -15,7 +16,7 @@ export default function BillsPage() {
   const { data, err, reload } = useLoad<Bill[]>(() => api("/bills"));
   const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
-  const [form, setForm] = useState({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "" });
+  const [form, setForm] = useState({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "", repeat_kind: "monthly" });
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
 
@@ -32,10 +33,11 @@ export default function BillsPage() {
           wallet_id: form.wallet_id || null,
           category_id: form.category_id || null,
           notes: form.notes || null,
+          repeat_kind: form.repeat_kind,
         },
       });
       setMsg("Tagihan ditambahkan.");
-      setForm({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "" });
+      setForm({ name: "", amount: "", due_date: today(), wallet_id: "", category_id: "", notes: "", repeat_kind: form.repeat_kind });
       reload();
     } catch (e: any) {
       setFerr(e.message);
@@ -50,7 +52,8 @@ export default function BillsPage() {
     }
     if (!confirm(`Bayar "${b.name}" sebesar ${money(b.amount)} dari dompet?`)) return;
     try {
-      await api(`/bills/${b.id}/pay`, { json: { wallet_id: wallet, paid_date: today() } });
+      const res = await api<{ next_bill_id: string | null }>(`/bills/${b.id}/pay`, { json: { wallet_id: wallet, paid_date: today() } });
+      setMsg(res.next_bill_id ? "Dibayar. Tagihan bulan depan sudah disiapkan otomatis." : "Tagihan dibayar.");
       reload();
     } catch (e: any) {
       alert(e.message);
@@ -88,6 +91,9 @@ export default function BillsPage() {
                 <td>
                   {b.name}
                   {b.notes ? <div className="muted" style={{ fontSize: 12 }}>{b.notes}</div> : null}
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {b.repeat_kind === "monthly" ? "tiap bulan" : "sekali bayar"}
+                  </div>
                 </td>
                 <td className="muted">{b.due_date}</td>
                 <td className="num">{money(b.amount)}</td>
@@ -130,6 +136,13 @@ export default function BillsPage() {
             <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
               <option value="">— tanpa kategori —</option>
               {(categories ?? []).filter((c) => c.kind === "expense").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Jenis pembayaran</label>
+            <select value={form.repeat_kind} onChange={(e) => setForm({ ...form, repeat_kind: e.target.value })}>
+              <option value="monthly">Tiap bulan (otomatis dibuat lagi)</option>
+              <option value="once">Sekali bayar</option>
             </select>
           </div>
           <div>

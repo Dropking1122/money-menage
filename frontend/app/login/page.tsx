@@ -31,7 +31,10 @@ export default function LoginPage() {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <div className="brand">MENAGE</div>
+        <div className="brand">
+          <img className="brand-logo" src="/api/logo" alt="" onError={(e) => (e.currentTarget.style.display = "none")} />
+          MENAGE
+        </div>
         <p className="hint">Keuangan keluarga — masuk untuk melanjutkan</p>
         <div className="field">
           <label>Alamat email</label>

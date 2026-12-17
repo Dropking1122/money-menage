@@ -1,4 +1,6 @@
-use axum::extract::{Query, State};
+use axum::extract::{Multipart, Query, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -7,7 +9,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::auth::{AppState, AuthUser};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 #[derive(serde::Serialize, sqlx::FromRow)]
 pub struct Family {
@@ -105,4 +107,77 @@ pub async fn activity(
             })
             .collect(),
     ))
+}
+
+// ---------- logo aplikasi ----------
+// Disimpan sebagai satu file di {DATA_DIR}/uploads/logo.{png,jpg,webp}; hanya satu yang boleh ada
+// supaya GET /logo tidak ambigu. Tidak lewat DB: satu keluarga, satu logo.
+
+const LOGO_TYPES: [(&str, &str); 3] = [("image/png", "png"), ("image/jpeg", "jpg"), ("image/webp", "webp")];
+
+fn logo_path(state: &AppState, ext: &str) -> String {
+    format!("{}/logo.{ext}", state.cfg.uploads())
+}
+
+pub async fn upload_logo(
+    State(state): State<AppState>,
+    user: AuthUser,
+    mut multipart: Multipart,
+) -> AppResult<Json<Value>> {
+    let dir = state.cfg.uploads();
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| AppError::Internal(e.to_string()))?;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?
+    {
+        let mime = field.content_type().unwrap_or("").to_string();
+        let Some((_, ext)) = LOGO_TYPES.iter().find(|(m, _)| *m == mime) else {
+            return Err(AppError::BadRequest("logo harus PNG, JPG, atau WEBP".into()));
+        };
+        let data = field.bytes().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+        if data.len() > 2 * 1024 * 1024 {
+            return Err(AppError::BadRequest("logo maksimal 2MB".into()));
+        }
+        for (_, e) in LOGO_TYPES {
+            let _ = tokio::fs::remove_file(logo_path(&state, e)).await;
+        }
+        tokio::fs::write(logo_path(&state, ext), &data)
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        crate::activity::log(&state.pool, user.family_id, user.user_id, "family.logo", "family", Some(user.family_id), json!({})).await;
+        return Ok(Json(json!({"ok": true, "ext": ext})));
+    }
+    Err(AppError::BadRequest("file logo tidak ditemukan".into()))
+}
+
+/// Publik: dipakai halaman login (belum ada sesi) dan PWA. Tanpa auth, isinya cuma gambar logo.
+pub async fn logo(State(state): State<AppState>) -> Response {
+    for (mime, ext) in LOGO_TYPES {
+        if let Ok(bytes) = tokio::fs::read(logo_path(&state, ext)).await {
+            return (
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CACHE_CONTROL, "no-cache"),
+                ],
+                bytes,
+            )
+                .into_response();
+        }
+    }
+    // 404 jangan sampai di-cache browser: begitu logo diunggah, reload langsung memuatnya.
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        [(header::CACHE_CONTROL, "no-store")],
+        "logo belum diatur",
+    )
+        .into_response()
+}
+
+pub async fn delete_logo(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    for (_, ext) in LOGO_TYPES {
+        let _ = tokio::fs::remove_file(logo_path(&state, ext)).await;
+    }
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "family.logo.reset", "family", Some(user.family_id), json!({})).await;
+    Ok(Json(json!({"ok": true})))
 }
