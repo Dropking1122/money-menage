@@ -58,13 +58,16 @@ export function FlowChart({
   if (rows.length === 0) return <p className="empty">Belum ada data arus kas.</p>;
 
   const W = 360, H = height, padL = 4, padR = 4, padB = 20, padT = 14;
-  const max = Math.max(1, ...rows.flatMap((r) => [Number(r.income), Number(r.expense)]));
-  const step = rows.length > 1 ? (W - padL - padR) / (rows.length - 1) : 0;
+  // Satu bucket saja (mis. rentang sebulan dengan granularitas bulanan) tetap harus tergambar:
+  // duplikasi baris supaya lebarnya penuh, label sumbu hanya sekali.
+  const rows2 = rows.length === 1 ? [rows[0], rows[0]] : rows;
+  const max = Math.max(1, ...rows2.flatMap((r) => [Number(r.income), Number(r.expense)]));
+  const step = (W - padL - padR) / (rows2.length - 1);
   const x = (i: number) => padL + i * step;
   const y = (v: number) => padT + (1 - v / max) * (H - padT - padB);
 
-  const inc = dense(rows.map((r, i) => [x(i), y(Number(r.income))] as Pt));
-  const exp = dense(rows.map((r, i) => [x(i), y(Number(r.expense))] as Pt));
+  const inc = dense(rows2.map((r, i) => [x(i), y(Number(r.income))] as Pt));
+  const exp = dense(rows2.map((r, i) => [x(i), y(Number(r.expense))] as Pt));
   const bottom = H - padB;
   const area = (pts: Pt[]) => `${wave(pts)} L${pts[pts.length - 1][0]},${bottom} L${pts[0][0]},${bottom} Z`;
 
@@ -99,9 +102,9 @@ export function FlowChart({
       <path d={wave(inc)} pathLength={1} fill="none" stroke={"url(#li" + uid + ")"} strokeWidth="2.6"
         strokeLinecap="round" className="draw" />
 
-      {rows.map((r, i) =>
-        rows.length <= 8 || i % Math.ceil(rows.length / 6) === 0 ? (
-          <text key={i} x={Math.min(W - 12, Math.max(12, x(i)))} y={H - 5} textAnchor="middle" className="axis">
+      {rows2.map((r, i) =>
+        (rows.length === 1 ? i === 0 : rows2.length <= 8 || i % Math.ceil(rows2.length / 6) === 0) ? (
+          <text key={i} x={rows.length === 1 ? W / 2 : Math.min(W - 12, Math.max(12, x(i)))} y={H - 5} textAnchor="middle" className="axis">
             {(() => {
               const d = new Date(r.period);
               return isNaN(d.getTime()) ? r.period : d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });

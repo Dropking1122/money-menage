@@ -73,7 +73,7 @@ export default function Dashboard() {
   const qs = new URLSearchParams();
   if (from) qs.set("start", from);
   if (to) qs.set("end", to);
-  qs.set("interval", period === "3m" ? "week" : "month");
+  qs.set("interval", period === "1m" ? "day" : period === "3m" ? "week" : "month");
 
   const qstr = qs.toString();
   const { data, err } = useLoad<Overview>(() => api("/reports/overview?" + qstr), [qstr]);

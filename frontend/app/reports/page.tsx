@@ -32,7 +32,7 @@ const PRESETS = [
 export default function ReportsPage() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [interval, setInterval] = useState("month");
+  const [interval, setInterval] = useState("day");
   const [wallet, setWallet] = useState("");
   const [member, setMember] = useState("");
   const [preset, setPreset] = useState("all");

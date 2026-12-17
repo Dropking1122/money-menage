@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
+import { api } from "@/lib/api";
 
 const ITEMS = [
   { href: "/goals/", label: "Tabungan & Target", desc: "Alokasi dana ke target, tanpa dihitung pengeluaran." },
@@ -13,6 +14,12 @@ const ITEMS = [
 ];
 
 export default function MorePage() {
+  // Tombol Keluar desktop ada di sidebar; di mobile sidebar disembunyikan, jadi tombol ini yang dipakai.
+  const logout = async () => {
+    await api("/auth/logout", { method: "POST" }).catch(() => {});
+    location.href = "/login/";
+  };
+
   return (
     <Shell title="Lainnya" subtitle="Menu lain.">
       <div className="grid c2">
@@ -23,6 +30,10 @@ export default function MorePage() {
           </Link>
         ))}
       </div>
+
+      <button className="ghost only-mobile" style={{ marginTop: 14, width: "100%", justifyContent: "center" }} onClick={logout}>
+        Keluar dari akun
+      </button>
     </Shell>
   );
 }

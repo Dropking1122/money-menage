@@ -216,3 +216,19 @@ Verifikasi:
 - 11 route mobile 390: 0 teks bertumpuk, `scrollWidth == 390`, semua `.tw` `inside: true` (tabel bisa digeser, tidak keluar kartu). Settings 4 tabel terbungkus.
 - 360 lebar: `/` dan `/wallets/` 0 tumpang tindih, `scrollWidth == 360`, quick card 105px ×3.
 - Desktop 1280: dashboard gap hero→tile 12px, tabel tidak keluar kartu, `scrollWidth == clientWidth`.
+
+## 2026-12-17 (lanjutan 5) — grafik kosong, pengaturan desktop, tombol keluar mobile, token GitHub
+
+- **Grafik tidak muncul**: dashboard memakai `interval=month` untuk periode "Bulan ini" → API hanya mengembalikan **1 bucket**, sehingga `step = 0`, `wave()` mengembalikan `""` dan path bergaris `d=""` (kosong). Dua perbaikan:
+  1. `app/page.tsx`: interval ikut periode — `1m → day`, `3m → week`, `1y`/`all → month`.
+  2. `components/Charts.tsx` `FlowChart`: baris tunggal diduplikasi (`rows2`) supaya garis tetap penuh dan berombak; label sumbu digambar sekali di tengah. Ini penjaga supaya grafik tidak pernah kosong lagi.
+  3. `app/reports/page.tsx`: granularitas default `day` (bukan `month`).
+- **Pengaturan di desktop**: `.grid.c2` memakai `repeat(auto-fit, minmax(260px, 1fr))` → pada 1180px jadi **4 kolom sempit 268px** dan semua kartu dipaksa setinggi kartu tertinggi (929px, 2642px). Fix: `.grid.c2 { repeat(2, minmax(0,1fr)); align-items: start }`, `.grid.c4 { repeat(4, ...) }`. Hasil: kartu 549px ×2 kolom, tinggi mengikuti isi.
+- **Tombol keluar di mobile**: sidebar (tempat "Keluar" desktop) `display:none` di layar kecil. Ditambah tombol "Keluar dari akun" di `/more/` dengan kelas `.only-mobile` (tampil < 821px, sembunyi di desktop).
+- **Catatan keamanan (token GitHub)**: token tidak lagi disimpan di URL remote. `git remote set-url origin https://github.com/Dropking1122/money-menage.git`, kredensial dipindah ke `~/.git-credentials` (mode 600) + `credential.helper store`. `git ls-remote` tetap jalan tanpa prompt; `grep @github.com .git/config` = 0.
+
+Verifikasi:
+- `pnpm build` exit 0.
+- Grafik dashboard mobile: `svg.flow` 332×162, path garis `d` 112/110 karakter, area 130/128, label `01 Des` & `17 Des`. Laporan desktop garis 133/85, mobile 133/85.
+- Pengaturan desktop 1440: `grid-template-columns 549px 549px`, kartu `Keluarga 210px`, `Kategori 884px`, `Aktivitas 1745px` (tinggi isi, tidak dipaksa seragam), `scrollWidth == clientWidth`.
+- `/more/` mobile: tombol 362px `display:flex`; desktop `display:none`.
