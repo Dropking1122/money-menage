@@ -72,6 +72,8 @@ pnpm build          # hasil di frontend/out
 
 ## TODO / yang belum
 
+- [ ] Hasil audit kepatuhan DOC: **AUDIT-DOC-COMPLIANCE.md** (2026-12-17). Temuan P0: tidak ada automated test; PWA belum installable (ikon 192/512 raster + maskable, tombol Install, prompt update, offline draft); security header nginx belum ada; bug filter tanggal halaman Laporan (`from`/`to` vs `start`/`end`). Kerjakan sesuai urutan di bagian 5 file tersebut.
+
 - [x] Rebuild frontend setelah fix archive body + api() method + sw.js.
 - [x] `git init` + commit pertama.
 - [ ] Uji `POST /backups/{id}/restore` end-to-end di DB terpisah (belum diuji; validate sudah OK).
@@ -92,3 +94,31 @@ pnpm build          # hasil di frontend/out
 - Service worker hanya di origin nyata; uji dengan browser (curl tidak menunjukkan masalah SW).
 - Route recurring: `POST /recurring/run` (bukan `/recurring/{id}/run`); alokasi goal dibaca dari `GET /goals/{id}/progress` (bukan `/goals/{id}`).
 - Next 15 menulis `tsconfig.json` otomatis (`allowJs`, `resolveJsonModule`, `isolatedModules`) — biarkan, jangan revert.
+
+## 2026-12-17 (lanjutan) — audit + perbaikan menyeluruh + UI mobile + grafik + tema
+
+Backend:
+- `src/api/reports.rs` ditulis ulang: filter `wallet_id`/`member_id`/`category_id` di summary & cash-flow & grouped & members; `interval=day|week|month|year`; handler baru `reconciliation` dan `savings`; `charts` kini menyertakan `savings`.
+- `src/main.rs`: route `/reports/reconciliation`, `/reports/savings`; `DefaultBodyLimit` 12MB pada route unggah bukti.
+- `src/auth.rs`: `rate_limited(state,key,max)` publik; logout menulis activity log; `unwrap()` mutex diganti `unwrap_or_else(into_inner)`; unit test hash/sha256.
+- `src/error.rs`: varian `RateLimited` (429). `src/api/exports.rs` & `backups.rs`: rate limit 6/menit & 3/menit; `unwrap()` serialisasi backup dihapus.
+- `src/api/transactions.rs`: **bug lama ditemukan & diperbaiki** — `SELECT` sudah memuat `from transactions t`, lalu `filter` juga mulai dengan `from transactions t`, sehingga `GET /transactions` selalu 500 (`syntax error at or near "from"`). Filter sekarang mulai dari `where ...`, count memakai `select count(*) from transactions t {filter}`.
+- `src/exporters.rs`: unit test `csv_safe`.
+
+Frontend:
+- `app/globals.css` ditulis ulang: design token light/dark, `[data-theme="dark"]`, kartu, tag, list, toast, app bar, bottom tab bar, FAB, safe-area, target sentuh 16px.
+- `components/Shell.tsx`: sidebar + app bar sticky + 5 slot tab + FAB `/add/`, `ThemeToggle`, `Pwa`.
+- `components/Charts.tsx` (SVG murni): `FlowChart`, `Donut`, `Ring`. `components/Icons.tsx`: set ikon inline. `components/Pwa.tsx`: prompt install + notifikasi versi baru.
+- `app/page.tsx`: dashboard hero + grafik + daftar transaksi/target/tagihan.
+- `app/reports/page.tsx`: filter `start`/`end`, granularitas, donut, ring tabungan, tabel rekonsiliasi, laporan anggota.
+- `app/add/page.tsx`: catat cepat (nominal besar, tombol cepat, simpan draf/posting).
+- `app/transactions/page.tsx`: tombol Posting (draf) + unggah bukti per transaksi.
+- `app/layout.tsx`: tema sebelum paint, metadata ikon PNG/apple, registrasi SW + event `sw-update`.
+- PWA: `public/sw.js` v3 (tanpa auto `skipWaiting`, fallback `offline.html`), `public/offline.html`, ikon PNG 192/512/maskable/apple (dibuat via Pillow), manifest diperbarui (shortcut, display_override, lang).
+
+Infra:
+- `deploy/menage-headers.conf` + `/etc/nginx/snippets/menage-headers.conf` (+ varian `-tls` dengan HSTS). Dipasang di blok 443, `location = /sw.js`, dan `location /_next/static/` (location yang punya `add_header` sendiri kehilangan header level server).
+
+Verifikasi: `cargo test` 4/4 lulus; `cargo build --release` bersih (warning unused import lama); `pnpm build` sukses (15 rute); `systemctl is-active menage-money` active; `GET /api/health` ok; header keamanan tampil di `curl -sI`; seluruh halaman 200 tanpa teks `.err`; dark mode terverifikasi `bg rgb(10,17,32)`; unggah bukti 3MB → 200; posting draf → 200; `POST /transactions` lewat halaman `/add/` tersimpan; `ledger_imbalance` 0.
+
+Catatan alat: `read_file` mengembalikan prefix `N|`. Saat menyalin hasilnya lewat `execute_code`, prefix itu harus dibuang (`re.sub(r'(?m)^\d+\|','',s)`) sebelum ditulis balik, kalau tidak file jadi rusak.

@@ -255,6 +255,9 @@ pub async fn create(
     user: AuthUser,
     Json(input): Json<ExportInput>,
 ) -> AppResult<Json<ExportJob>> {
+    if crate::auth::rate_limited(&state, &format!("export:{}", user.user_id), 6) {
+        return Err(AppError::RateLimited);
+    }
     if !matches!(input.format.as_str(), "xlsx" | "pdf" | "csv") {
         return Err(AppError::BadRequest("format must be xlsx, pdf or csv".into()));
     }

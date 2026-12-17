@@ -229,3 +229,22 @@ pub fn write_pdf(path: &str, title: &str, subtitle: &str, tables: &[Table]) -> A
     ));
     std::fs::write(path, pdf.as_bytes()).map_err(|e| AppError::Internal(e.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::csv_safe;
+
+    #[test]
+    fn guards_formula_injection() {
+        assert_eq!(csv_safe("=1+1"), "'=1+1");
+        assert_eq!(csv_safe("@cmd"), "'@cmd");
+        assert_eq!(csv_safe("-5"), "'-5");
+    }
+
+    #[test]
+    fn quotes_when_needed() {
+        assert_eq!(csv_safe("makan, minum"), "\"makan, minum\"");
+        assert_eq!(csv_safe("kata \"kutip\""), "\"kata \"\"kutip\"\"\"");
+        assert_eq!(csv_safe("biasa"), "biasa");
+    }
+}

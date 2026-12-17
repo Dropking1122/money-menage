@@ -10,6 +10,7 @@ pub enum AppError {
     Unauthorized,
     Forbidden,
     Conflict(String),
+    RateLimited,
     Internal(String),
 }
 
@@ -23,6 +24,7 @@ impl IntoResponse for AppError {
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthenticated".into()),
             AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden".into()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, m),
+            AppError::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "terlalu banyak permintaan, coba lagi sebentar".into()),
             AppError::Internal(m) => {
                 tracing::error!("internal error: {m}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error".into())

@@ -61,8 +61,7 @@ pub async fn list(
     let status = q.get("status").filter(|v| !v.is_empty()).cloned();
     let search = q.get("q").filter(|v| !v.is_empty()).map(|v| format!("%{v}%"));
 
-    let filter = "from transactions t
-        where t.family_id = $1
+    let filter = "where t.family_id = $1
           and ($2::date is null or t.transaction_date >= $2)
           and ($3::date is null or t.transaction_date <= $3)
           and ($4::uuid is null or t.wallet_id = $4 or t.transfer_wallet_id = $4)
@@ -72,7 +71,7 @@ pub async fn list(
           and ($8::text is null or t.status = $8)
           and ($9::text is null or t.description ilike $9 or t.reference_number ilike $9)";
 
-    let total: i64 = sqlx::query_scalar(&format!("select count(*) {filter}"))
+    let total: i64 = sqlx::query_scalar(&format!("select count(*) from transactions t {filter}"))
         .bind(user.family_id)
         .bind(parse_date("start"))
         .bind(parse_date("end"))

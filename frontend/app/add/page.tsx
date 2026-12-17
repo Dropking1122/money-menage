@@ -1,0 +1,145 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Shell, useLoad } from "@/components/Shell";
+import { api, today } from "@/lib/api";
+
+type Wallet = { id: string; name: string; balance: string; free_balance: string };
+type Category = { id: string; name: string; kind: string };
+
+const QUICK = [10000, 25000, 50000, 100000, 250000, 500000];
+
+export default function AddPage() {
+  const router = useRouter();
+  const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
+  const { data: categories } = useLoad<Category[]>(() => api("/categories"));
+  const [type, setType] = useState("expense");
+  const [amount, setAmount] = useState("");
+  const [wallet, setWallet] = useState("");
+  const [dest, setDest] = useState("");
+  const [category, setCategory] = useState("");
+  const [desc, setDesc] = useState("");
+  const [date, setDate] = useState(today());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const cats = (categories ?? []).filter((c) => c.kind === (type === "income" ? "income" : "expense"));
+
+  const save = async (status: "posted" | "draft") => {
+    setErr("");
+    const w = wallet || wallets?.[0]?.id;
+    if (!w) return setErr("Pilih dompet dulu.");
+    if (!(Number(amount) > 0)) return setErr("Jumlah harus lebih dari nol.");
+    if (type === "transfer" && !dest) return setErr("Pilih dompet tujuan.");
+    setBusy(true);
+    try {
+      const payload: any = {
+        transaction_type: type,
+        amount,
+        wallet_id: w,
+        transaction_date: date,
+        description: desc || null,
+        status,
+      };
+      if (type === "transfer") payload.transfer_wallet_id = dest;
+      else if (category) payload.category_id = category;
+      const tx = await api<{ id: string }>("/transactions", { json: payload });
+      router.push(status === "draft" ? "/transactions/" : `/transactions/?saved=${tx?.id ?? ""}`);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title="Catat cepat" subtitle="Tiga ketukan, satu transaksi.">
+      <div className="card">
+        <div className="row" style={{ gap: 6, marginBottom: 14 }}>
+          {[
+            ["expense", "Pengeluaran"],
+            ["income", "Pemasukan"],
+            ["transfer", "Transfer"],
+          ].map(([k, l]) => (
+            <button
+              key={k}
+              className={type === k ? "small" : "ghost small"}
+              onClick={() => { setType(k); setCategory(""); }}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+
+        <label>Jumlah</label>
+        <input
+          inputMode="numeric"
+          autoFocus
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+          placeholder="0"
+          style={{ fontSize: 26, fontWeight: 700, padding: "12px 14px", letterSpacing: "-.5px" }}
+        />
+        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+          {QUICK.map((q) => (
+            <button key={q} className="ghost small" onClick={() => setAmount(String(Number(amount || 0) + q))}>
+              +{(q / 1000).toLocaleString("id-ID")}rb
+            </button>
+          ))}
+          <button className="ghost small push" onClick={() => setAmount("")}>Hapus</button>
+        </div>
+
+        <div className="form" style={{ marginTop: 14 }}>
+          <div>
+            <label>Dompet</label>
+            <select value={wallet} onChange={(e) => setWallet(e.target.value)}>
+              {(wallets ?? []).map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+          </div>
+          {type === "transfer" ? (
+            <div>
+              <label>Tujuan</label>
+              <select value={dest} onChange={(e) => setDest(e.target.value)}>
+                <option value="">— pilih —</option>
+                {(wallets ?? []).filter((w) => w.id !== wallet).map((w) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label>Kategori</label>
+              <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">— tanpa kategori —</option>
+                {cats.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label>Tanggal</label>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </div>
+          <div className="wide">
+            <label>Keterangan</label>
+            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="mis. belanja pasar" />
+          </div>
+        </div>
+
+        {err ? <p className="err">{err}</p> : null}
+        <div className="row" style={{ marginTop: 14 }}>
+          <button className="block" disabled={busy} onClick={() => save("posted")}>
+            {busy ? "Menyimpan…" : "Simpan transaksi"}
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => save("draft")}>
+            Simpan draf
+          </button>
+        </div>
+      </div>
+    </Shell>
+  );
+}

@@ -1,9 +1,10 @@
 use axum::extract::{Query, State};
 use axum::Json;
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use crate::auth::{AppState, AuthUser};
 use crate::error::AppResult;
@@ -21,30 +22,58 @@ fn dates(q: &HashMap<String, String>) -> (NaiveDate, NaiveDate) {
     (start, end)
 }
 
+/// Granularitas bucket arus kas; nilai tak dikenal jatuh ke bulan.
+fn bucket_unit(q: &HashMap<String, String>) -> &'static str {
+    match q.get("interval").map(|s| s.as_str()) {
+        Some("day") => "day",
+        Some("week") => "week",
+        Some("year") => "year",
+        _ => "month",
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Filter {
+    wallet: Option<Uuid>,
+    member: Option<Uuid>,
+    category: Option<Uuid>,
+}
+
+impl Filter {
+    fn new(q: &HashMap<String, String>) -> Self {
+        let id = |k: &str| q.get(k).and_then(|v| Uuid::parse_str(v).ok());
+        Self { wallet: id("wallet_id"), member: id("member_id"), category: id("category_id") }
+    }
+}
+
 pub async fn summary(
     State(state): State<AppState>,
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Value>> {
     let (start, end) = dates(&q);
-    let income: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from transactions
-         where family_id = $1 and status = 'posted' and transaction_type = 'income'
-           and transaction_date between $2 and $3",
-    )
-    .bind(user.family_id).bind(start).bind(end).fetch_one(&state.pool).await?;
-    let expense: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from transactions
-         where family_id = $1 and status = 'posted' and transaction_type = 'expense'
-           and transaction_date between $2 and $3",
-    )
-    .bind(user.family_id).bind(start).bind(end).fetch_one(&state.pool).await?;
-    let transfer: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from transactions
-         where family_id = $1 and status = 'posted' and transaction_type = 'transfer'
-           and transaction_date between $2 and $3",
-    )
-    .bind(user.family_id).bind(start).bind(end).fetch_one(&state.pool).await?;
+    let f = Filter::new(&q);
+    let sum = |kind: &'static str| {
+        let pool = state.pool.clone();
+        async move {
+            let v: Decimal = sqlx::query_scalar(
+                "select coalesce(sum(t.amount),0) from transactions t
+                 where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
+                   and t.transaction_date between $3 and $4
+                   and ($5::uuid is null or t.wallet_id = $5)
+                   and ($6::uuid is null or t.member_id = $6)
+                   and ($7::uuid is null or t.category_id = $7)",
+            )
+            .bind(user.family_id).bind(kind).bind(start).bind(end)
+            .bind(f.wallet).bind(f.member).bind(f.category)
+            .fetch_one(&pool)
+            .await?;
+            Ok::<Decimal, sqlx::Error>(v)
+        }
+    };
+    let income = sum("income").await?;
+    let expense = sum("expense").await?;
+    let transfer = sum("transfer").await?;
 
     let (assets, allocated, free): (Decimal, Decimal, Decimal) = sqlx::query_as(
         "select
@@ -87,16 +116,24 @@ pub async fn cash_flow(
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
     let (start, end) = dates(&q);
-    let rows: Vec<(NaiveDate, Decimal, Decimal)> = sqlx::query_as(
-        "select date_trunc('month', transaction_date)::date as bucket,
-                coalesce(sum(amount) filter (where transaction_type = 'income'), 0),
-                coalesce(sum(amount) filter (where transaction_type = 'expense'), 0)
-         from transactions
-         where family_id = $1 and status = 'posted' and transaction_type in ('income','expense')
-           and transaction_date between $2 and $3
+    let f = Filter::new(&q);
+    let sql = format!(
+        "select date_trunc('{}', t.transaction_date)::date as bucket,
+                coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
+                coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
+         from transactions t
+         where t.family_id = $1 and t.status = 'posted' and t.transaction_type in ('income','expense')
+           and t.transaction_date between $2 and $3
+           and ($4::uuid is null or t.wallet_id = $4)
+           and ($5::uuid is null or t.member_id = $5)
+           and ($6::uuid is null or t.category_id = $6)
          group by bucket order by bucket",
-    )
-    .bind(user.family_id).bind(start).bind(end).fetch_all(&state.pool).await?;
+        bucket_unit(&q)
+    );
+    let rows: Vec<(NaiveDate, Decimal, Decimal)> = sqlx::query_as(&sql)
+        .bind(user.family_id).bind(start).bind(end)
+        .bind(f.wallet).bind(f.member).bind(f.category)
+        .fetch_all(&state.pool).await?;
     Ok(Json(
         rows.into_iter()
             .map(|(d, i, e)| json!({"period": d, "income": i, "expense": e, "net": i - e}))
@@ -104,15 +141,27 @@ pub async fn cash_flow(
     ))
 }
 
-async fn grouped(state: &AppState, family_id: uuid::Uuid, start: NaiveDate, end: NaiveDate, kind: &str) -> AppResult<Vec<Value>> {
+async fn grouped(
+    state: &AppState,
+    family_id: Uuid,
+    start: NaiveDate,
+    end: NaiveDate,
+    kind: &str,
+    f: Filter,
+) -> AppResult<Vec<Value>> {
     let rows: Vec<(Option<String>, Decimal, i64)> = sqlx::query_as(
         "select coalesce(c.name, 'Tanpa kategori'), sum(t.amount), count(*)
          from transactions t left join transaction_categories c on c.id = t.category_id
          where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
            and t.transaction_date between $3 and $4
+           and ($5::uuid is null or t.wallet_id = $5)
+           and ($6::uuid is null or t.member_id = $6)
+           and ($7::uuid is null or t.category_id = $7)
          group by c.name order by sum(t.amount) desc",
     )
-    .bind(family_id).bind(kind).bind(start).bind(end).fetch_all(&state.pool).await?;
+    .bind(family_id).bind(kind).bind(start).bind(end)
+    .bind(f.wallet).bind(f.member).bind(f.category)
+    .fetch_all(&state.pool).await?;
     Ok(rows
         .into_iter()
         .map(|(n, a, c)| json!({"name": n, "amount": a, "count": c}))
@@ -125,7 +174,7 @@ pub async fn expenses(
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
     let (start, end) = dates(&q);
-    Ok(Json(grouped(&state, user.family_id, start, end, "expense").await?))
+    Ok(Json(grouped(&state, user.family_id, start, end, "expense", Filter::new(&q)).await?))
 }
 
 pub async fn income(
@@ -134,14 +183,14 @@ pub async fn income(
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
     let (start, end) = dates(&q);
-    Ok(Json(grouped(&state, user.family_id, start, end, "income").await?))
+    Ok(Json(grouped(&state, user.family_id, start, end, "income", Filter::new(&q)).await?))
 }
 
 pub async fn wallets(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<Value>>> {
-    let rows: Vec<(uuid::Uuid, String, String, Option<String>, Decimal, Decimal, Decimal)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, String, Option<String>, Decimal, Decimal, Decimal)> = sqlx::query_as(
         "select w.id, w.name, w.type, m.name,
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
                 join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0),
@@ -169,22 +218,80 @@ pub async fn members(
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
     let (start, end) = dates(&q);
+    let f = Filter::new(&q);
     let rows: Vec<(Option<String>, Decimal, Decimal)> = sqlx::query_as(
-        "select coalesce(m.name, 'Keluarga'), 
+        "select coalesce(m.name, 'Keluarga'),
             coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
             coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
          from transactions t left join family_members m on m.id = t.member_id
          where t.family_id = $1 and t.status = 'posted' and t.transaction_date between $2 and $3
+           and ($4::uuid is null or t.wallet_id = $4)
+           and ($5::uuid is null or t.member_id = $5)
+           and ($6::uuid is null or t.category_id = $6)
          group by m.name order by m.name nulls last",
     )
-    .bind(user.family_id).bind(start).bind(end).fetch_all(&state.pool).await?;
+    .bind(user.family_id).bind(start).bind(end)
+    .bind(f.wallet).bind(f.member).bind(f.category)
+    .fetch_all(&state.pool).await?;
     Ok(Json(rows.into_iter().map(|(n, i, e)| json!({"member": n, "income": i, "expense": e})).collect()))
+}
+
+/// Saldo per akun ledger + status keseimbangan; dasar rekonsiliasi manual.
+pub async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    let rows: Vec<(String, String, String, Decimal, Decimal)> = sqlx::query_as(
+        "select a.code, a.name, a.account_type, coalesce(sum(e.debit),0), coalesce(sum(e.credit),0)
+         from ledger_accounts a left join ledger_entries e on e.account_id = a.id
+         where a.family_id = $1
+         group by a.code, a.name, a.account_type order by a.account_type, a.code",
+    )
+    .bind(user.family_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let (mut debit, mut credit) = (Decimal::ZERO, Decimal::ZERO);
+    let accounts: Vec<Value> = rows
+        .into_iter()
+        .map(|(code, name, kind, d, c)| {
+            debit += d;
+            credit += c;
+            json!({"code": code, "name": name, "account_type": kind, "debit": d, "credit": c, "balance": d - c})
+        })
+        .collect();
+    Ok(Json(json!({
+        "debit": debit, "credit": credit, "difference": debit - credit,
+        "balanced": debit == credit, "accounts": accounts
+    })))
+}
+
+/// Progres tiap target tabungan beserta sisa yang harus dikumpulkan.
+pub async fn savings(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<Value>>> {
+    let rows: Vec<(Uuid, String, String, Decimal, Option<NaiveDate>, Decimal)> = sqlx::query_as(
+        "select g.id, g.name, g.status, g.target_amount, g.target_date,
+            coalesce((select sum(a.amount) from goal_allocations a
+                      where a.goal_id = g.id and a.status = 'active'), 0)
+         from savings_goals g where g.family_id = $1
+         order by g.status, g.created_at desc",
+    )
+    .bind(user.family_id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows.into_iter().map(|(id, name, status, target, due, allocated)| {
+        let percent = if target > Decimal::ZERO {
+            (allocated / target * Decimal::from(100)).round_dp(1)
+        } else {
+            Decimal::ZERO
+        };
+        json!({
+            "id": id, "name": name, "status": status, "target_amount": target,
+            "target_date": due, "allocated": allocated,
+            "remaining": (target - allocated).max(Decimal::ZERO), "percent": percent
+        })
+    }).collect()))
 }
 
 pub async fn overview(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     let q: HashMap<String, String> = HashMap::new();
     let summary = summary(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
-    let recent: Vec<Value> = sqlx::query_as::<_, (uuid::Uuid, String, Decimal, NaiveDate, Option<String>, Option<String>, String)>(
+    let recent: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, Option<String>, Option<String>, String)>(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, t.description, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
          where t.family_id = $1 order by t.transaction_date desc, t.created_at desc limit 8",
@@ -195,7 +302,7 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser) -> AppResul
     .into_iter()
     .map(|r| json!({"id": r.0, "type": r.1, "amount": r.2, "date": r.3, "description": r.4, "wallet": r.5, "status": r.6}))
     .collect();
-    let upcoming: Vec<Value> = sqlx::query_as::<_, (uuid::Uuid, String, Decimal, NaiveDate, String)>(
+    let upcoming: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, String)>(
         "select id, name, amount, due_date, status from bills
          where family_id = $1 and status = 'unpaid' order by due_date limit 5",
     )
@@ -205,7 +312,7 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser) -> AppResul
     .into_iter()
     .map(|r| json!({"id": r.0, "name": r.1, "amount": r.2, "due_date": r.3, "status": r.4}))
     .collect();
-    let goals: Vec<Value> = sqlx::query_as::<_, (uuid::Uuid, String, Decimal, Decimal)>(
+    let goals: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, Decimal)>(
         "select g.id, g.name, g.target_amount,
             coalesce((select sum(a.amount) from goal_allocations a where a.goal_id = g.id and a.status = 'active'), 0)
          from savings_goals g where g.family_id = $1 and g.status = 'active' order by g.created_at desc limit 5",
@@ -224,19 +331,28 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser) -> AppResul
     })))
 }
 
-pub async fn charts(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
-    let q: HashMap<String, String> = HashMap::new();
+pub async fn charts(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> AppResult<Json<Value>> {
     let flow = cash_flow(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
     let expense = expenses(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
-    let wallet_rows = wallets(State(state), user.clone()).await?.0;
-    Ok(Json(json!({"cash_flow": flow, "expenses_by_category": expense, "wallets": wallet_rows})))
+    let wallet_rows = wallets(State(state.clone()), user.clone()).await?.0;
+    let saving_rows = savings(State(state), user.clone()).await?.0;
+    Ok(Json(json!({
+        "cash_flow": flow,
+        "expenses_by_category": expense,
+        "wallets": wallet_rows,
+        "savings": saving_rows
+    })))
 }
 
 pub async fn recent_transactions(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Value>> {
-    let rows = sqlx::query_as::<_, (uuid::Uuid, String, Decimal, NaiveDate, Option<String>, String)>(
+    let rows = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, Option<String>, String)>(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
          where t.family_id = $1 order by t.transaction_date desc, t.created_at desc limit 20",
@@ -248,5 +364,3 @@ pub async fn recent_transactions(
         "id": r.0, "type": r.1, "amount": r.2, "date": r.3, "wallet": r.4, "status": r.5
     })).collect::<Vec<_>>())))
 }
-
-use chrono::Datelike;

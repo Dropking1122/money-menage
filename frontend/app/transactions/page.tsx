@@ -85,6 +85,26 @@ export default function TransactionsPage() {
     }
   };
 
+  const postDraft = async (t: Tx) => {
+    try {
+      await api(`/transactions/${t.id}/post`, { method: "POST" });
+      reload();
+    } catch (e: any) {
+      alert(e.message);
+    }
+  };
+
+  const uploadProof = async (t: Tx, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      await api(`/transactions/${t.id}/attachments`, { method: "POST", body: fd });
+      alert("Bukti terunggah: " + file.name);
+    } catch (e: any) {
+      alert("Gagal unggah: " + e.message);
+    }
+  };
+
   const cats = (categories ?? []).filter((c) => form.transaction_type === "income" ? c.kind === "income" : form.transaction_type === "expense" ? c.kind === "expense" : true);
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / 25));

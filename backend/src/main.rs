@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 
+use axum::extract::DefaultBodyLimit;
 use axum::Router;
 use axum::routing::{get, post, put};
 use tower_http::trace::TraceLayer;
@@ -99,7 +100,10 @@ pub async fn run() {
         )
         .route("/transactions/{id}/post", post(api::transactions::post_tx))
         .route("/transactions/{id}/reverse", post(api::transactions::reverse))
-        .route("/transactions/{id}/attachments", post(api::transactions::upload))
+        .route(
+            "/transactions/{id}/attachments",
+            post(api::transactions::upload).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
         .route(
             "/attachments/{id}",
             get(api::transactions::download_attachment),
@@ -122,6 +126,8 @@ pub async fn run() {
         .route("/reports/income", get(api::reports::income))
         .route("/reports/wallets", get(api::reports::wallets))
         .route("/reports/members", get(api::reports::members))
+        .route("/reports/reconciliation", get(api::reports::reconciliation))
+        .route("/reports/savings", get(api::reports::savings))
         .route("/reports/charts", get(api::reports::charts))
         .route("/reports/recent-transactions", get(api::reports::recent_transactions))
         .route("/exports", get(api::exports::list).post(api::exports::create))

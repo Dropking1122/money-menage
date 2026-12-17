@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { Shell, useLoad } from "@/components/Shell";
-import { api, money } from "@/lib/api";
+import { Donut, FlowChart, Ring } from "@/components/Charts";
+import { money } from "@/lib/api";
+import { api } from "@/lib/api";
 
 type Overview = {
   summary: {
@@ -16,45 +18,47 @@ type Overview = {
   goals: { id: string; name: string; target_amount: string; allocated: string }[];
 };
 
+type Charts = {
+  cash_flow: { period: string; income: string; expense: string }[];
+  expenses_by_category: { name: string; amount: string }[];
+};
+
+const pct = (a: string | number, t: string | number) => {
+  const ta = Number(t);
+  return ta > 0 ? Math.min(100, (Number(a) / ta) * 100) : 0;
+};
+
 export default function Dashboard() {
   const { data, err } = useLoad<Overview>(() => api("/reports/overview"));
+  const { data: ch } = useLoad<Charts>(() => api("/reports/charts"));
 
   const s = data?.summary;
-  const pct = (a: string, t: string) => {
-    const ta = Number(t);
-    return ta > 0 ? Math.min(100, Math.round((Number(a) / ta) * 100)) : 0;
+  const due = (d: string) => {
+    const days = Math.ceil((new Date(d).getTime() - Date.now()) / 86400000);
+    if (days < 0) return `${Math.abs(days)} hari lewat`;
+    if (days === 0) return "hari ini";
+    return `${days} hari lagi`;
   };
 
   return (
-    <Shell title="Ringkasan" subtitle={s ? `Periode ${s.start} sampai ${s.end}` : "Memuat data…"}>
+    <Shell title="Ringkasan" subtitle={s ? `${s.start} — ${s.end}` : "Memuat…"}>
       {err ? <p className="err">{err}</p> : null}
 
-      <div className="grid c4">
-        <div className="card stat">
-          <div className="label">Total aset</div>
-          <div className="value">{money(s?.total_assets)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Tersedia</div>
-          <div className="value">{money(s?.free_balance)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Dialokasikan</div>
-          <div className="value">{money(s?.allocated)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Dompet aktif</div>
-          <div className="value">{s?.active_wallets ?? 0}</div>
+      <div className="card hero" style={{ marginBottom: 14 }}>
+        <div className="label">Total aset keluarga</div>
+        <div className="value" style={{ fontSize: 27 }}>{money(s?.total_assets)}</div>
+        <div className="sub">
+          Tersedia {money(s?.free_balance)} · Dialokasikan {money(s?.allocated)} · {s?.active_wallets ?? 0} dompet aktif
         </div>
       </div>
 
-      <div className="grid c3" style={{ marginTop: 14 }}>
+      <div className="grid c3">
         <div className="card stat">
-          <div className="label">Pemasukan bulan ini</div>
+          <div className="label">Pemasukan</div>
           <div className="value pos">{money(s?.income)}</div>
         </div>
         <div className="card stat">
-          <div className="label">Pengeluaran bulan ini</div>
+          <div className="label">Pengeluaran</div>
           <div className="value neg">{money(s?.expense)}</div>
         </div>
         <div className="card stat">
@@ -66,91 +70,108 @@ export default function Dashboard() {
       <div className="grid c2" style={{ marginTop: 14 }}>
         <div className="card">
           <div className="row">
+            <h2>Arus kas</h2>
+            <Link className="push" href="/reports/">Detail →</Link>
+          </div>
+          <div className="legend row" style={{ gap: 14, marginBottom: 6, fontSize: 12 }}>
+            <span className="row" style={{ gap: 5 }}>
+              <i className="dot" style={{ background: "#0f766e" }} /> Masuk
+            </span>
+            <span className="row" style={{ gap: 5 }}>
+              <i className="dot" style={{ background: "#ef4444" }} /> Keluar
+            </span>
+          </div>
+          <FlowChart rows={ch?.cash_flow ?? []} />
+        </div>
+
+        <div className="card">
+          <div className="row">
+            <h2>Pengeluaran</h2>
+            <Link className="push" href="/reports/">Detail →</Link>
+          </div>
+          <Donut rows={ch?.expenses_by_category ?? []} />
+        </div>
+      </div>
+
+      <div className="grid c2" style={{ marginTop: 14 }}>
+        <div className="card">
+          <div className="row">
             <h2>Transaksi terakhir</h2>
             <Link className="push" href="/transactions/">Semua →</Link>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Tanggal</th>
-                <th>Keterangan</th>
-                <th className="num">Jumlah</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.recent_transactions ?? []).map((t) => (
-                <tr key={t.id}>
-                  <td className="muted">{t.date}</td>
-                  <td>
-                    <span className={"tag " + t.type}>{t.type}</span> {t.description || t.wallet}
-                    {t.status === "void" ? <span className="tag void"> void</span> : null}
-                  </td>
-                  <td className={"num " + (t.type === "expense" ? "neg" : "pos")}>
-                    {t.type === "expense" ? "−" : "+"}
+          <div className="list">
+            {(data?.recent_transactions ?? []).map((t) => (
+              <div className="item" key={t.id}>
+                <div className="avatar">{t.type === "income" ? "↓" : t.type === "expense" ? "↑" : "⇄"}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {t.description || t.wallet}
+                  </div>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {t.date} · {t.wallet}
+                    {t.status !== "posted" ? ` · ${t.status}` : ""}
+                  </div>
+                </div>
+                <div className="push" style={{ textAlign: "right", fontWeight: 650, whiteSpace: "nowrap" }}>
+                  <span className={t.type === "expense" ? "neg" : t.type === "income" ? "pos" : ""}>
+                    {t.type === "expense" ? "−" : t.type === "income" ? "+" : ""}
                     {money(t.amount)}
-                  </td>
-                </tr>
-              ))}
-              {(data?.recent_transactions ?? []).length === 0 ? (
-                <tr>
-                  <td colSpan={3} className="muted">Belum ada transaksi.</td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+                  </span>
+                </div>
+              </div>
+            ))}
+            {(data?.recent_transactions ?? []).length === 0 ? <p className="empty">Belum ada transaksi.</p> : null}
+          </div>
         </div>
 
-        <div className="grid">
-          <div className="card">
-            <div className="row">
-              <h2>Tagihan terdekat</h2>
-              <Link className="push" href="/bills/">Kelola →</Link>
-            </div>
-            <table>
-              <tbody>
-                {(data?.upcoming_bills ?? []).map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      {b.name}
-                      <div className="muted" style={{ fontSize: 12 }}>jatuh tempo {b.due_date}</div>
-                    </td>
-                    <td className="num">{money(b.amount)}</td>
-                  </tr>
-                ))}
-                {(data?.upcoming_bills ?? []).length === 0 ? (
-                  <tr>
-                    <td className="muted">Tidak ada tagihan belum dibayar.</td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-
+        <div className="grid" style={{ alignContent: "start" }}>
           <div className="card">
             <div className="row">
               <h2>Target tabungan</h2>
               <Link className="push" href="/goals/">Kelola →</Link>
             </div>
-            {(data?.goals ?? []).map((g) => (
-              <div key={g.id} style={{ marginBottom: 12 }}>
-                <div className="row" style={{ fontSize: 14 }}>
-                  <span>{g.name}</span>
-                  <span className="push muted">
-                    {money(g.allocated)} / {money(g.target_amount)}
-                  </span>
+            <div className="list">
+              {(data?.goals ?? []).map((g) => {
+                const p = pct(g.allocated, g.target_amount);
+                return (
+                  <div className="item" key={g.id}>
+                    <Ring percent={p} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600 }}>{g.name}</div>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {money(g.allocated)} dari {money(g.target_amount)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {(data?.goals ?? []).length === 0 ? <p className="empty">Belum ada target.</p> : null}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="row">
+              <h2>Tagihan terdekat</h2>
+              <Link className="push" href="/bills/">Kelola →</Link>
+            </div>
+            <div className="list">
+              {(data?.upcoming_bills ?? []).map((b) => (
+                <div className="item" key={b.id}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{b.name}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>jatuh tempo {due(b.due_date)}</div>
+                  </div>
+                  <div className="push" style={{ fontWeight: 650, whiteSpace: "nowrap" }}>{money(b.amount)}</div>
                 </div>
-                <div className="bar" style={{ marginTop: 6 }}>
-                  <span style={{ width: pct(g.allocated, g.target_amount) + "%" }} />
-                </div>
-              </div>
-            ))}
-            {(data?.goals ?? []).length === 0 ? <p className="muted">Belum ada target.</p> : null}
+              ))}
+              {(data?.upcoming_bills ?? []).length === 0 ? <p className="empty">Tidak ada tagihan belum dibayar.</p> : null}
+            </div>
           </div>
         </div>
       </div>
 
       {s && Number(s.ledger_imbalance) !== 0 ? (
-        <p className="err">Peringatan: ledger tidak seimbang ({s.ledger_imbalance}). Periksa laporan.</p>
+        <p className="err">Peringatan: ledger tidak seimbang ({s.ledger_imbalance}). Buka Laporan → rekonsiliasi.</p>
       ) : null}
     </Shell>
   );

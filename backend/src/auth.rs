@@ -145,8 +145,8 @@ async fn create_session(
     Ok((sid, csrf))
 }
 
-fn rate_limited(state: &AppState, key: &str) -> bool {
-    let mut guard = state.login_guard.lock().unwrap();
+pub fn rate_limited(state: &AppState, key: &str, max: u32) -> bool {
+    let mut guard = state.login_guard.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
     let entry = guard.entry(key.to_string()).or_insert((0, now));
     if now.duration_since(entry.1).as_secs() > 60 {
@@ -154,7 +154,7 @@ fn rate_limited(state: &AppState, key: &str) -> bool {
         return false;
     }
     entry.0 += 1;
-    entry.0 > 10
+    entry.0 > max
 }
 
 #[derive(Deserialize)]
@@ -174,7 +174,7 @@ pub async fn login(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("local")
         .to_string();
-    if rate_limited(&state, &format!("{}:{}", ip, input.email)) {
+    if rate_limited(&state, &format!("{}:{}", ip, input.email), 10) {
         return Ok((StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":"too many attempts"}))).into_response());
     }
     if input.email.trim().is_empty() || input.password.is_empty() {
@@ -206,6 +206,12 @@ pub async fn logout(State(state): State<AppState>, user: AuthUser, jar: CookieJa
         .bind(user.session_id)
         .execute(&state.pool)
         .await?;
+    sqlx::query("insert into activity_logs (family_id, user_id, action, entity_type) values ($1,$2,'logout','session')")
+        .bind(user.family_id)
+        .bind(user.user_id)
+        .execute(&state.pool)
+        .await
+        .ok();
     let clear_sid = Cookie::build(("sid", "")).path("/").max_age(time::Duration::seconds(0)).build();
     let clear_csrf = Cookie::build(("csrf", "")).path("/").max_age(time::Duration::seconds(0)).build();
     Ok((jar.add(clear_sid).add(clear_csrf), Json(json!({"ok": true}))).into_response())
@@ -267,4 +273,24 @@ pub async fn change_password(
         .await?;
     let _ = header::SET_COOKIE; // keep import used if cookies change
     Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hash_password, sha256_hex, verify_password};
+
+    #[test]
+    fn password_roundtrip() {
+        let hash = hash_password("rahasia-keluarga-123").expect("hash");
+        assert!(verify_password("rahasia-keluarga-123", &hash));
+        assert!(!verify_password("salah", &hash));
+        assert!(!verify_password("rahasia-keluarga-123", "bukan-hash"));
+    }
+
+    #[test]
+    fn sha256_is_stable() {
+        assert_eq!(sha256_hex("abc").len(), 64);
+        assert_eq!(sha256_hex("abc"), sha256_hex("abc"));
+        assert_ne!(sha256_hex("abc"), sha256_hex("abd"));
+    }
 }

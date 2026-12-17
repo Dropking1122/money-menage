@@ -83,6 +83,9 @@ async fn dump(pool: &sqlx::PgPool, family_id: Uuid) -> AppResult<Value> {
 }
 
 pub async fn create(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<BackupRecord>> {
+    if crate::auth::rate_limited(&state, &format!("backup:{}", user.user_id), 3) {
+        return Err(AppError::RateLimited);
+    }
     let record = sqlx::query_as::<_, BackupRecord>(
         "insert into backup_records (family_id, format_version) values ($1,$2)
          returning id, status, checksum, manifest, format_version, error, created_at, completed_at, expires_at",
@@ -126,11 +129,19 @@ pub async fn create(State(state): State<AppState>, user: AuthUser) -> AppResult<
                 .compression_method(zip::CompressionMethod::Deflated);
             use std::io::Write;
             zip.start_file("manifest.json", opts).map_err(|e| AppError::Internal(e.to_string()))?;
-            zip.write_all(serde_json::to_string_pretty(&manifest).unwrap().as_bytes())
-                .map_err(|e| AppError::Internal(e.to_string()))?;
+            zip.write_all(
+                serde_json::to_string_pretty(&manifest)
+                    .map_err(|e| AppError::Internal(e.to_string()))?
+                    .as_bytes(),
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
             zip.start_file("data.json", opts).map_err(|e| AppError::Internal(e.to_string()))?;
-            zip.write_all(serde_json::to_string(&data).unwrap().as_bytes())
-                .map_err(|e| AppError::Internal(e.to_string()))?;
+            zip.write_all(
+                serde_json::to_string(&data)
+                    .map_err(|e| AppError::Internal(e.to_string()))?
+                    .as_bytes(),
+            )
+            .map_err(|e| AppError::Internal(e.to_string()))?;
             zip.finish().map_err(|e| AppError::Internal(e.to_string()))?;
 
             let bytes = tokio::fs::read(&path).await.map_err(|e| AppError::Internal(e.to_string()))?;

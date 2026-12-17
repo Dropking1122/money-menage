@@ -1,8 +1,17 @@
-const CACHE = "menage-v2";
-const SHELL = ["/", "/login/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "menage-v3";
+const SHELL = [
+  "/",
+  "/offline.html",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // tidak auto skipWaiting: update baru menunggu konfirmasi pengguna.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
 });
 
 self.addEventListener("activate", (e) => {
@@ -12,6 +21,10 @@ self.addEventListener("activate", (e) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data === "SKIP_WAITING") self.skipWaiting();
 });
 
 // ponytail: aset ber-hash cache-first, dokumen network-first supaya deploy baru langsung terpakai.
@@ -40,6 +53,10 @@ self.addEventListener("fetch", (e) => {
         if (res.ok && res.type === "basic") caches.open(CACHE).then((c) => c.put(req, res.clone()));
         return res;
       })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match("/")))
+      .catch(() =>
+        caches.match(req).then(
+          (hit) => hit || caches.match("/offline.html").then((off) => off || caches.match("/"))
+        )
+      )
   );
 });
