@@ -92,7 +92,7 @@ export default function RecurringPage() {
           <button className="ghost small push" onClick={runNow}>Jalankan sekarang</button>
         </div>
         {err ? <p className="err">{err}</p> : null}
-        <table>
+        <div className="tw"><table>
           <thead>
             <tr>
               <th>Keterangan</th>
@@ -120,7 +120,7 @@ export default function RecurringPage() {
             ))}
             {(data ?? []).length === 0 ? <tr><td colSpan={7} className="muted">Belum ada transaksi rutin.</td></tr> : null}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>

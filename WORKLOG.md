@@ -201,3 +201,18 @@ Verifikasi:
 - `CSS.supports('view-transition-name')` = true; `.stagger-item` 4 di /reports; `path.wave-in` 2.
 - Dark mode: `--bg #0a1120`, `bodyBg rgb(10,17,32)`, `--ink #e6edf7`, panel `#121c2c`.
 - Desktop 1280×900: `.side` flex, `.mobile-nav` none, quick 311px ×3, `scrollW == clientW == 1265`.
+
+## 2026-12-17 (lanjutan 4) — jarak kartu, label, tumpang tindih, tabel keluar kartu
+
+- **Remote GitHub** ditambahkan: `origin https://github.com/Dropking1122/money-menage.git`, push `main` berhasil (commit `0124e96` dan seterusnya).
+- **Kartu uang masuk/keluar menempel ke hero**: `grid c3 compact` di dashboard tidak punya jarak atas → `style={{ marginTop: 12 }}`. Terukur jarak hero→tile = 12px (mobile & desktop).
+- **Label**: "Total uang keluarga" → **"Total uang/aset"**.
+- **Teks menumpuk di kartu "Sisa uang"**: `.stat.tile > div { grid-area: body }` mengenai *dua* div (body dan `note`), jadi label dan catatan jatuh di sel grid yang sama. Fix: `note` dipindah ke dalam div body; CSS `.stat.tile .note { margin: 1px 0 0; font-size: 11px }`. Terukur value bottom 460 vs note top 461 → tidak bertumpuk lagi.
+- **Tabel menembus kartu (dompet, transaksi, tagihan, rutin, anggota, pengaturan)**: `<table>` tanpa kontainer, lebar 586px pada kartu 362px sehingga tombol "Arsipkan" keluar kartu (x 521–615). Fix: wrapper `<div className="tw">` di semua tabel (7 file, 9 tabel) + CSS `.tw { overflow-x: auto; overscroll-behavior-x: contain }`. Pindahkan `overflowX` inline di laporan tetap dibiarkan.
+- Mobile: `table { font-size: 12.5px }`, `th,td { white-space: nowrap }`, kolom pertama boleh turun baris, `.tw { margin: 0 -14px; padding: 0 14px }` (tabel melebar sampai tepi kartu, geser horizontal di dalam kartu).
+
+Verifikasi:
+- `pnpm build` exit 0 (15 rute).
+- 11 route mobile 390: 0 teks bertumpuk, `scrollWidth == 390`, semua `.tw` `inside: true` (tabel bisa digeser, tidak keluar kartu). Settings 4 tabel terbungkus.
+- 360 lebar: `/` dan `/wallets/` 0 tumpang tindih, `scrollWidth == 360`, quick card 105px ×3.
+- Desktop 1280: dashboard gap hero→tile 12px, tabel tidak keluar kartu, `scrollWidth == clientWidth`.

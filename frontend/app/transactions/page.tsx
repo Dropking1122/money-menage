@@ -197,7 +197,7 @@ export default function TransactionsPage() {
           </div>
         </div>
         {lerr ? <p className="err">{lerr}</p> : null}
-        <table>
+        <div className="tw"><table>
           <thead>
             <tr>
               <th>Tanggal</th>
@@ -237,7 +237,7 @@ export default function TransactionsPage() {
               <tr><td colSpan={6} className="muted">Belum ada data.</td></tr>
             ) : null}
           </tbody>
-        </table>
+        </table></div>
         <div className="row" style={{ marginTop: 12 }}>
           <span className="muted" style={{ fontSize: 13 }}>{total} transaksi</span>
           <div className="push row">

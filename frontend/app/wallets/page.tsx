@@ -55,7 +55,7 @@ export default function WalletsPage() {
       <div className="card">
         <h2>Dompet</h2>
         {err ? <p className="err">{err}</p> : null}
-        <table>
+        <div className="tw"><table>
           <thead>
             <tr>
               <th>Nama</th>
@@ -86,7 +86,7 @@ export default function WalletsPage() {
             ))}
             {(data ?? []).length === 0 ? <tr><td colSpan={7} className="muted">Belum ada dompet.</td></tr> : null}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>

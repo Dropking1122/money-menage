@@ -129,7 +129,7 @@ export default function SettingsPage() {
 
         <div className="card">
           <h2>Kategori</h2>
-          <table>
+          <div className="tw"><table>
             <tbody>
               {(cats ?? []).map((c) => (
                 <tr key={c.id}>
@@ -142,7 +142,7 @@ export default function SettingsPage() {
               ))}
               {(cats ?? []).length === 0 ? <tr><td className="muted">Belum ada kategori.</td></tr> : null}
             </tbody>
-          </table>
+          </table></div>
           <form className="row" style={{ marginTop: 10 }} onSubmit={addCat}>
             <input value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} placeholder="Nama kategori" required />
             <select value={cat.kind} onChange={(e) => setCat({ ...cat, kind: e.target.value })} style={{ maxWidth: 130 }}>
@@ -171,7 +171,7 @@ export default function SettingsPage() {
             </select>
             <button type="submit" className="small">Buat</button>
           </form>
-          <table style={{ marginTop: 10 }}>
+          <div className="tw"><table style={{ marginTop: 10 }}>
             <tbody>
               {(exports ?? []).map((j) => (
                 <tr key={j.id}>
@@ -186,7 +186,7 @@ export default function SettingsPage() {
               ))}
               {(exports ?? []).length === 0 ? <tr><td className="muted">Belum ada export.</td></tr> : null}
             </tbody>
-          </table>
+          </table></div>
         </div>
 
         <div className="card">
@@ -197,7 +197,7 @@ export default function SettingsPage() {
           <p className="muted" style={{ fontSize: 13 }}>
             Backup memuat data keluarga, bukan password, token, atau secret.
           </p>
-          <table>
+          <div className="tw"><table>
             <tbody>
               {(backups ?? []).map((b) => (
                 <tr key={b.id}>
@@ -212,12 +212,12 @@ export default function SettingsPage() {
               ))}
               {(backups ?? []).length === 0 ? <tr><td className="muted">Belum ada backup.</td></tr> : null}
             </tbody>
-          </table>
+          </table></div>
         </div>
 
         <div className="card wide">
           <h2>Aktivitas terakhir</h2>
-          <table>
+          <div className="tw"><table>
             <tbody>
               {(activity ?? []).map((a) => (
                 <tr key={a.id}>
@@ -228,7 +228,7 @@ export default function SettingsPage() {
               ))}
               {(activity ?? []).length === 0 ? <tr><td className="muted">Belum ada aktivitas.</td></tr> : null}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </Shell>

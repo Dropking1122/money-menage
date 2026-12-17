@@ -51,7 +51,7 @@ export default function MembersPage() {
       <div className="card">
         <h2>Anggota keluarga</h2>
         {err ? <p className="err">{err}</p> : null}
-        <table>
+        <div className="tw"><table>
           <thead>
             <tr>
               <th>Nama</th>
@@ -75,7 +75,7 @@ export default function MembersPage() {
             ))}
             {(data ?? []).length === 0 ? <tr><td colSpan={5} className="muted">Belum ada anggota.</td></tr> : null}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>

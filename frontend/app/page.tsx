@@ -107,7 +107,7 @@ export default function Dashboard() {
         <div className="hero-glow two" aria-hidden="true" />
         <div className="hero-top">
           <div>
-            <div className="label">Total uang keluarga</div>
+            <div className="label">Total uang/aset</div>
             <div className="value big"><Roll value={Number(s?.total_assets ?? 0)} /></div>
             <div className="hero-sub">Tersedia {money(s?.free_balance)}</div>
           </div>
@@ -124,7 +124,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid c3 compact">
+      <div className="grid c3 compact" style={{ marginTop: 12 }}>
         <div className="card stat tile pos">
           <span className="tile-ico"><ArrowDown /></span>
           <div>
@@ -146,9 +146,9 @@ export default function Dashboard() {
           <div>
             <div className="label">Sisa uang</div>
             <div className={"value " + (net >= 0 ? "pos" : "neg")}><Roll value={net} /></div>
-          </div>
-          <div className={"note " + (net >= 0 ? "pos" : "neg")}>
-            {net >= 0 ? "masih ada sisa" : "lebih besar pengeluaran"}
+            <div className={"note " + (net >= 0 ? "pos" : "neg")}>
+              {net >= 0 ? "masih ada sisa" : "lebih besar pengeluaran"}
+            </div>
           </div>
         </div>
       </div>

@@ -72,7 +72,7 @@ export default function BillsPage() {
       <div className="card">
         <h2>Daftar tagihan</h2>
         {err ? <p className="err">{err}</p> : null}
-        <table>
+        <div className="tw"><table>
           <thead>
             <tr>
               <th>Nama</th>
@@ -100,7 +100,7 @@ export default function BillsPage() {
             ))}
             {(data ?? []).length === 0 ? <tr><td colSpan={5} className="muted">Belum ada tagihan.</td></tr> : null}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
