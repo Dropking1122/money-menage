@@ -366,15 +366,15 @@ export default function Dashboard() {
                   <div className={"avatar " + cls}>
                     {t.type === "income" ? <ArrowDown /> : t.type === "expense" ? <ArrowUp /> : <Swap />}
                   </div>
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: "1 1 auto" }}>
                     <div style={{ fontWeight: 620, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {t.description || t.wallet}
                     </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
+                    <div className="muted" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {t.date} · {t.wallet}{t.status !== "posted" ? ` · ${t.status}` : ""}
                     </div>
                   </div>
-                  <div className="push" style={{ textAlign: "right", fontWeight: 650, whiteSpace: "nowrap" }}>
+                  <div style={{ marginLeft: "auto", textAlign: "right", fontWeight: 650, whiteSpace: "nowrap", flexShrink: 0 }}>
                     <span className={t.type === "expense" ? "neg" : t.type === "income" ? "pos" : ""}>
                       {t.type === "expense" ? "−" : t.type === "income" ? "+" : ""}{money(t.amount)}
                     </span>

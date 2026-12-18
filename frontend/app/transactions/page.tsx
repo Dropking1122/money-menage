@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
 import { api, money, today } from "@/lib/api";
 
-type Wallet = { id: string; name: string; type: string; balance: string };
+type Wallet = { id: string; name: string; type: string; balance: string; owner_member_id: string | null };
 type Category = { id: string; name: string; kind: string };
 type Member = { id: string; name: string };
 type Tx = {
@@ -173,7 +173,7 @@ export default function TransactionsPage() {
         <div className="form">
           <div>
             <label>Jenis</label>
-            <select value={form.transaction_type} onChange={set("transaction_type")}>
+            <select value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value, category_id: "" })}>
               <option value="expense">Pengeluaran</option>
               <option value="income">Pemasukan</option>
               <option value="transfer">Transfer</option>
@@ -190,7 +190,14 @@ export default function TransactionsPage() {
           </div>
           <div>
             <label>Dompet</label>
-            <select value={form.wallet_id} onChange={set("wallet_id")} required>
+            <select
+              value={form.wallet_id}
+              onChange={(e) => {
+                const w = (wallets ?? []).find((x) => x.id === e.target.value);
+                setForm({ ...form, wallet_id: e.target.value, member_id: form.member_id || w?.owner_member_id || "" });
+              }}
+              required
+            >
               <option value="">— pilih —</option>
               {(wallets ?? []).map((w) => (
                 <option key={w.id} value={w.id}>{w.name}</option>

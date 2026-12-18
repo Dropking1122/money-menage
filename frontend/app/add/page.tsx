@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
 import { api, today } from "@/lib/api";
 
-type Wallet = { id: string; name: string; balance: string; free_balance: string };
+type Wallet = { id: string; name: string; balance: string; free_balance: string; owner_member_id: string | null };
+type Member = { id: string; name: string };
 type Category = { id: string; name: string; kind: string };
 
 const QUICK = [10000, 25000, 50000, 100000, 250000, 500000];
@@ -14,15 +15,26 @@ export default function AddPage() {
   const router = useRouter();
   const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
+  const { data: members } = useLoad<Member[]>(() => api("/members"));
   const [type, setType] = useState("expense");
   const [amount, setAmount] = useState("");
   const [wallet, setWallet] = useState("");
   const [dest, setDest] = useState("");
   const [category, setCategory] = useState("");
+  const [member, setMember] = useState("");
   const [desc, setDesc] = useState("");
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  // Dompet pertama + anggota pemilik dompet langsung terpilih agar tidak salah catat.
+  useEffect(() => {
+    const first = wallets?.[0];
+    if (first && !wallet) {
+      setWallet(first.id);
+      setMember(first.owner_member_id ?? "");
+    }
+  }, [wallets, wallet]);
 
   const cats = (categories ?? []).filter((c) => c.kind === (type === "income" ? "income" : "expense"));
 
@@ -43,7 +55,10 @@ export default function AddPage() {
         status,
       };
       if (type === "transfer") payload.transfer_wallet_id = dest;
-      else if (category) payload.category_id = category;
+      else {
+        if (category) payload.category_id = category;
+        if (member) payload.member_id = member;
+      }
       const tx = await api<{ id: string }>("/transactions", { json: payload });
       router.push(status === "draft" ? "/transactions/" : `/transactions/?saved=${tx?.id ?? ""}`);
     } catch (e: any) {
@@ -93,9 +108,16 @@ export default function AddPage() {
         <div className="form" style={{ marginTop: 14 }}>
           <div>
             <label>Dompet</label>
-            <select value={wallet} onChange={(e) => setWallet(e.target.value)}>
+            <select
+              value={wallet}
+              onChange={(e) => {
+                setWallet(e.target.value);
+                const w = (wallets ?? []).find((x) => x.id === e.target.value);
+                setMember(w?.owner_member_id ?? "");
+              }}
+            >
               {(wallets ?? []).map((w) => (
-                <option key={w.id} value={w.id}>{w.name}</option>
+                <option key={w.id} value={w.id}>{w.name}{w.owner_member_id ? " (pribadi)" : ""}</option>
               ))}
             </select>
           </div>
@@ -120,6 +142,17 @@ export default function AddPage() {
               </select>
             </div>
           )}
+          {type !== "transfer" ? (
+            <div>
+              <label>Anggota</label>
+              <select value={member} onChange={(e) => setMember(e.target.value)}>
+                <option value="">— umum —</option>
+                {(members ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <div>
             <label>Tanggal</label>
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />

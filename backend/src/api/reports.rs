@@ -63,10 +63,11 @@ pub async fn summary(
         async move {
             let v: Decimal = sqlx::query_scalar(
                 "select coalesce(sum(t.amount),0) from transactions t
+                 left join wallets w on w.id = t.wallet_id
                  where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
                    and t.transaction_date between $3 and $4
                    and ($5::uuid is null or t.wallet_id = $5)
-                   and ($6::uuid is null or t.member_id = $6)
+                   and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
                    and ($7::uuid is null or t.category_id = $7)",
             )
             .bind(user.family_id).bind(kind).bind(start).bind(end)
@@ -143,11 +144,11 @@ pub async fn cash_flow(
         "select date_trunc('{}', t.transaction_date)::date as bucket,
                 coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
                 coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
-         from transactions t
+         from transactions t left join wallets w on w.id = t.wallet_id
          where t.family_id = $1 and t.status = 'posted' and t.transaction_type in ('income','expense')
            and t.transaction_date between $2 and $3
            and ($4::uuid is null or t.wallet_id = $4)
-           and ($5::uuid is null or t.member_id = $5)
+           and ($5::uuid is null or coalesce(t.member_id, w.owner_member_id) = $5)
            and ($6::uuid is null or t.category_id = $6)
          group by bucket order by bucket",
         bucket_unit(&q)
@@ -174,10 +175,11 @@ async fn grouped(
     let rows: Vec<(Option<String>, Decimal, i64)> = sqlx::query_as(
         "select coalesce(c.name, 'Tanpa kategori'), sum(t.amount), count(*)
          from transactions t left join transaction_categories c on c.id = t.category_id
+         left join wallets w on w.id = t.wallet_id
          where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
            and t.transaction_date between $3 and $4
            and ($5::uuid is null or t.wallet_id = $5)
-           and ($6::uuid is null or t.member_id = $6)
+           and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
            and ($7::uuid is null or t.category_id = $7)
          group by c.name order by sum(t.amount) desc",
     )
@@ -250,10 +252,11 @@ pub async fn members(
         "select coalesce(m.name, 'Keluarga'),
             coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
             coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
-         from transactions t left join family_members m on m.id = t.member_id
+         from transactions t left join wallets w on w.id = t.wallet_id
+         left join family_members m on m.id = coalesce(t.member_id, w.owner_member_id)
          where t.family_id = $1 and t.status = 'posted' and t.transaction_date between $2 and $3
            and ($4::uuid is null or t.wallet_id = $4)
-           and ($5::uuid is null or t.member_id = $5)
+           and ($5::uuid is null or coalesce(t.member_id, w.owner_member_id) = $5)
            and ($6::uuid is null or t.category_id = $6)
          group by m.name order by m.name nulls last",
     )
@@ -338,14 +341,17 @@ pub async fn people(
             coalesce((select sum(ga.amount) from goal_allocations ga
                       join wallets w on w.id = ga.wallet_id
                       where ga.family_id = $1 and ga.status = 'active' and w.owner_member_id = m.id), 0),
-            coalesce((select sum(t.amount) from transactions t
-                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+            coalesce((select sum(t.amount) from transactions t join wallets w on w.id = t.wallet_id
+                      where t.family_id = $1 and t.status = 'posted'
+                        and coalesce(t.member_id, w.owner_member_id) = m.id
                         and t.transaction_type = 'income' and t.transaction_date between $2 and $3), 0),
-            coalesce((select sum(t.amount) from transactions t
-                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+            coalesce((select sum(t.amount) from transactions t join wallets w on w.id = t.wallet_id
+                      where t.family_id = $1 and t.status = 'posted'
+                        and coalesce(t.member_id, w.owner_member_id) = m.id
                         and t.transaction_type = 'expense' and t.transaction_date between $2 and $3), 0),
-            (select count(*) from transactions t
-                      where t.family_id = $1 and t.member_id = m.id and t.status = 'posted'
+            (select count(*) from transactions t join wallets w on w.id = t.wallet_id
+                      where t.family_id = $1 and t.status = 'posted'
+                        and coalesce(t.member_id, w.owner_member_id) = m.id
                         and t.transaction_date between $2 and $3)
          from family_members m
          where m.family_id = $1 and m.is_active
@@ -418,7 +424,7 @@ pub async fn overview(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, t.description, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
          where t.family_id = $1
-           and ($2::uuid is null or t.member_id = $2)
+           and ($2::uuid is null or coalesce(t.member_id, w.owner_member_id) = $2)
            and ($3::uuid is null or t.wallet_id = $3)
          order by t.transaction_date desc, t.created_at desc limit 8",
     )

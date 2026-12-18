@@ -334,3 +334,24 @@ Verifikasi (Chromium 390 & 1440):
 - offsetHeight tiga kartu: 310/310/310 (mobile), 317/317/317 (desktop); lebar slide 352/362+10 padding; jarak antar kartu 21px; `navTop - sliderBottom = 12px`.
 - 3 `.slide-dot`; `.legend .dot` tetap 9×9; klik dot ke-2 → label "REVD", judul "Ringkasan · REVD", statistik Rp 0 / Rp 382.000 / −Rp 382.000, tagihan berjudul "(keluarga)", grafik & catatan terakhir hanya REVD; geser manual ke slide 3 → dot ke-3 aktif, label "Uji Anggota", statistik nol.
 - `documentElement.scrollWidth` = 390 (mobile), 1425 (desktop). `cargo build --release` + `pnpm build` exit 0, service aktif.
+
+## 2026-12-18 (lanjutan 4) — uang masuk anggota hilang dari kartu pribadi + audit bug
+
+**Penyebab uang masuk tidak muncul di kartu pribadi**
+- Transaksi yang dibuat lewat menu "Catat cepat" (`/add`) tidak pernah mengirim `member_id` (form tidak punya pilihan anggota), jadi `member_id` = NULL. Laporan menghitung pemasukan/pengeluaran anggota hanya dari `t.member_id` → transaksi di dompet pribadi (mis. REVD "Honor" 400.000 dan 2.000.000) tidak masuk kartu anggota, walau saldo dompetnya bertambah.
+- Perbaikan dua arah:
+  1. **Atribusi jatuh ke pemilik dompet**: semua kueri laporan & daftar transaksi memakai `coalesce(t.member_id, w.owner_member_id)` (join `wallets w`). Transaksi ber-`member_id` NULL pada dompet pribadi otomatis dihitung milik anggota pemilik dompet. Menyentuh: `reports::summary` (income/expense/transfer), `cash_flow`, `grouped` (expenses/income), `members`, `people` (income/expense/count), `overview.recent_transactions`, dan `transactions::list` (filter `member_id`, termasuk query count yang tadinya tanpa join `wallets`).
+  2. **Form catat cepat**: tambah pilihan Anggota; saat dompet dipilih, anggota otomatis mengikuti `owner_member_id` dompet (bisa diubah ke "— umum —"); dompet pertama langsung terpilih saat halaman dibuka; label dompet pribadi "(pribadi)"; payload mengirim `member_id`. Form transaksi penuh juga mengisi anggota dari pemilik dompet bila anggota masih kosong, dan mengganti Jenis mengosongkan Kategori (mencegah kategori tak cocok).
+
+**Bug lain yang diperbaiki (audit menyeluruh)**
+- `transactions::validate_input`: transfer ke dompet yang sama ditolak (sebelumnya hanya dicek di ledger saat posting; draft lolos).
+- `transactions::check_refs` baru (dipanggil di create/update/replace): dompet, dompet tujuan, kategori, dan anggota wajib milik keluarga ini — sebelumnya id milik keluarga lain bisa direferensikan (kategori/anggota baru divalidasi saat posted, draft tidak sama sekali). Diuji: `member_id` asing → `{"error":"member not found"}`.
+- Dashboard "Catatan terakhir": kolom keterangan & tanggal kini `flex:1; min-width:0` + ellipsis, kolom jumlah `flex-shrink:0` — sebelumnya teks panjang mendorong nominal keluar kartu (overflow 381px di kontainer 332px).
+- Audit GET semua endpoint API (200 semua), semua halaman mobile 390 (tanpa error halaman, tanpa request gagal, `scrollWidth` = 390; satu-satunya elemen overflow adalah tabel rekonsiliasi ber-`overflow-x:auto` yang memang bisa digeser, dan `<text>` SVG grafik).
+
+**Verifikasi**
+- `/reports/people`: REVD income 2.400.000 (400.000 Honor + 2.000.000) — sebelumnya 0; expense 382.000; net 2.018.000; balance 2.018.000; tx 3. `/reports/summary?member=REVD`: income 2.400.000, expense 382.000, total_assets 2.018.000, active_wallets 1. `/transactions?member_id=REVD`: total 3 termasuk Honor (member_name null, fallback pemilik dompet).
+- Kartu dashboard REVD: "Masuk +Rp 2.400.000 · Keluar −Rp 382.000 · Selisih +Rp 2.018.000"; kartu keluarga total Rp 4.840.655.
+- Form catat cepat (fetched dicegat, tak ada data uji tersimpan): pilih dompet REVD → Anggota otomatis "REVD"; pilih Kas Rumah + anggota "Uji Anggota" → payload `{transaction_type:"income", amount:"1500", wallet_id:c00f..., member_id:d3c8...}`.
+- Ledger tetap sehat: 30 baris, `sum(debit)-sum(credit)=0.00`, 15 transaksi, tidak ada baris uji baru.
+- Build backend release + frontend static export exit 0, service `active`.

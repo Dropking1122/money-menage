@@ -65,13 +65,15 @@ pub async fn list(
           and ($2::date is null or t.transaction_date >= $2)
           and ($3::date is null or t.transaction_date <= $3)
           and ($4::uuid is null or t.wallet_id = $4 or t.transfer_wallet_id = $4)
-          and ($5::uuid is null or t.member_id = $5)
+          and ($5::uuid is null or coalesce(t.member_id, w.owner_member_id) = $5)
           and ($6::uuid is null or t.category_id = $6)
           and ($7::text is null or t.transaction_type = $7)
           and ($8::text is null or t.status = $8)
           and ($9::text is null or t.description ilike $9 or t.reference_number ilike $9)";
 
-    let total: i64 = sqlx::query_scalar(&format!("select count(*) from transactions t {filter}"))
+    let total: i64 = sqlx::query_scalar(&format!(
+        "select count(*) from transactions t left join wallets w on w.id = t.wallet_id {filter}"
+    ))
         .bind(user.family_id)
         .bind(parse_date("start"))
         .bind(parse_date("end"))
@@ -131,6 +133,9 @@ fn validate_input(input: &TxInput) -> AppResult<()> {
     if input.transaction_type != "transfer" && input.transfer_wallet_id.is_some() {
         return Err(AppError::BadRequest("transfer_wallet_id only valid for transfer".into()));
     }
+    if input.transaction_type == "transfer" && input.transfer_wallet_id == Some(input.wallet_id) {
+        return Err(AppError::BadRequest("cannot transfer to the same wallet".into()));
+    }
     if input.amount == Decimal::ZERO {
         return Err(AppError::BadRequest("amount cannot be zero".into()));
     }
@@ -150,12 +155,36 @@ async fn fetch(pool: &sqlx::PgPool, family_id: Uuid, id: Uuid) -> AppResult<TxRo
         .ok_or_else(|| AppError::NotFound("transaction not found".into()))
 }
 
+/// Pastikan rujukan transaksi memang milik keluarga ini (dompet, tujuan, kategori, anggota).
+async fn check_refs(pool: &sqlx::PgPool, family_id: Uuid, input: &TxInput) -> AppResult<()> {
+    let wal: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+        .bind(input.wallet_id).bind(family_id).fetch_one(pool).await?;
+    if !wal { return Err(AppError::BadRequest("wallet not found".into())); }
+    if let Some(tw) = input.transfer_wallet_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+            .bind(tw).bind(family_id).fetch_one(pool).await?;
+        if !ok { return Err(AppError::BadRequest("transfer wallet not found".into())); }
+    }
+    if let Some(cid) = input.category_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from transaction_categories where id = $1 and family_id = $2)")
+            .bind(cid).bind(family_id).fetch_one(pool).await?;
+        if !ok { return Err(AppError::BadRequest("category not found".into())); }
+    }
+    if let Some(mid) = input.member_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from family_members where id = $1 and family_id = $2)")
+            .bind(mid).bind(family_id).fetch_one(pool).await?;
+        if !ok { return Err(AppError::BadRequest("member not found".into())); }
+    }
+    Ok(())
+}
+
 pub async fn create(
     State(state): State<AppState>,
     user: AuthUser,
     Json(input): Json<TxInput>,
 ) -> AppResult<Json<TxRow>> {
     validate_input(&input)?;
+    check_refs(&state.pool, user.family_id, &input).await?;
     let status = input.status.as_deref().unwrap_or("posted");
     if !matches!(status, "draft" | "posted") {
         return Err(AppError::BadRequest("status must be draft or posted".into()));
@@ -246,6 +275,7 @@ pub async fn update(
     Json(input): Json<TxInput>,
 ) -> AppResult<Json<TxRow>> {
     validate_input(&input)?;
+    check_refs(&state.pool, user.family_id, &input).await?;
     let existing = fetch(&state.pool, user.family_id, id).await?;
     if existing.status != "draft" {
         return Err(AppError::Conflict("only draft transactions can be edited".into()));
@@ -399,6 +429,7 @@ pub async fn replace(
     Json(input): Json<TxInput>,
 ) -> AppResult<Json<TxRow>> {
     validate_input(&input)?;
+    check_refs(&state.pool, user.family_id, &input).await?;
     let existing = fetch(&state.pool, user.family_id, id).await?;
     if existing.transaction_type == "reversal" {
         return Err(AppError::Conflict("a reversal cannot be replaced".into()));
