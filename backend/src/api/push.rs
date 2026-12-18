@@ -247,8 +247,9 @@ pub async fn test_push(State(state): State<AppState>, user: AuthUser) -> AppResu
     });
     let mut delivered = 0;
     for (endpoint, p256dh, auth) in &subs {
-        if send_to(&client, &pem, endpoint, p256dh, auth, &payload).await.is_ok() {
-            delivered += 1;
+        match send_to(&client, &pem, endpoint, p256dh, auth, &payload).await {
+            Ok(()) => delivered += 1,
+            Err(e) => tracing::warn!("push: test send failed: {e:?}"),
         }
     }
     Ok(Json(json!({ "ok": true, "sent": delivered, "total": subs.len() })))

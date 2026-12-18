@@ -386,3 +386,12 @@ Verifikasi (Chromium 390 & 1440):
 - `frontend/app/settings/page.tsx`: kartu "Warna tema" — 9 swatch bulat (aria-label/title, ring `on` untuk yang terpilih), input `<input type="color">` "Kustom", tombol "Bawaan" (nonaktif saat default). Berlaku langsung tanpa reload, per perangkat; mode terang/gelap sama-sama ikut.
 - CSS baru: `.swatches`, `.swatch` (+hover, `.on` + cek putih), `.accent-custom`.
 - Verifikasi Chromium: preset Pink → `--brand #db2777`, `--brand-soft`/hero/sidebar aktif terhitung resolved; reload dashboard tetap Pink; mode gelap → `--brand color-mix(accent 62%, #fff)` + ink gelap; Kustom kuning `#facc15` → `--accent-ink #101828`; Bawaan → `data-accent` hilang, `--brand #2dd4bf` (tema gelap), storage kosong; lebar 390 tanpa overflow (`scrollWidth 390`). `pnpm build` sukses.
+
+## 2026-12-18 (lanjutan 7) — push tidak tampil di PWA terpasang (mobile)
+
+- Gejala: 2 subscription (Android Chrome 159, Windows Chrome 159) tersimpan, `POST /push/test` → `{"ok":true,"sent":2,"total":2}` (FCM terima), tetapi notifikasi tidak muncul di PWA Android yang di-install.
+- Penyebab utama: `sw.js` sengaja tidak `skipWaiting()` saat install (update menunggu toast "Versi baru tersedia" dari `Pwa.tsx`). PWA terpasang yang dibuka sejak sebelum deploy push masih dikontrol service worker lama (`menage-v3/4`) yang tidak punya listener `push` → pesan FCM diabaikan tanpa error. Browser desktop uji kebetulan memuat SW baru sehingga lolos.
+- Fix `frontend/public/sw.js`: `CACHE = "menage-v5"`; event `install` kini `caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())` → SW baru langsung aktif & `clients.claim()` di activate, jadi handler push terpakai di PWA terpasang tanpa menunggu user klik toast. Toast update di PWA jadi tidak pernah muncul (fallback aman).
+- `backend/src/api/push.rs` `test_push`: error kirim tidak lagi ditelan; `Err(e) => tracing::warn!("push: test send failed: {e:?}")` supaya penyebab (mis. 403 VAPID / 410) muncul di journal.
+- Catatan: Cloudflare mengubah header `/sw.js` menjadi `cache-control: max-age=14400` (origin `no-cache`), tetapi pengecekan update SW oleh browser melewati HTTP cache; cukup pastikan vhost tetap `no-cache`.
+- Verifikasi: build frontend+backend sukses, restart aktif; `https://app.revaldi.cv/sw.js` = `menage-v5`; Chromium: SW `activated`, `waiting:false`, cache hanya `menage-v5`. Catatan: tagihan belum-bayar berikutnya (Internet) jatuh tempo 2027-02-09 → pengingat otomatis H-5 baru jalan 2027-02-04; untuk uji pakai tombol "Kirim notifikasi uji" (kirim langsung).

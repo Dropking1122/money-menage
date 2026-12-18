@@ -1,4 +1,4 @@
-const CACHE = "menage-v4";
+const CACHE = "menage-v5";
 const SHELL = [
   "/",
   "/offline.html",
@@ -10,8 +10,8 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (e) => {
-  // tidak auto skipWaiting: update baru menunggu konfirmasi pengguna.
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  // langsung aktif supaya handler push terbaru terpakai di PWA yang sudah terpasang
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
