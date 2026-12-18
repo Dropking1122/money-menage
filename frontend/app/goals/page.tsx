@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
+import { AddButton, Confirm, Modal } from "@/components/Modal";
 import { api, money } from "@/lib/api";
 
 type Goal = {
@@ -22,13 +23,16 @@ export default function GoalsPage() {
   const [ferr, setFerr] = useState("");
   const [allocs, setAllocs] = useState<Record<string, Alloc[]>>({});
   const [editId, setEditId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [releaseTarget, setReleaseTarget] = useState<{ goal: Goal; id: string } | null>(null);
+  const [closeTarget, setCloseTarget] = useState<Goal | null>(null);
 
   const toggleAllocs = async (id: string) => {
     if (allocs[id]) return setAllocs((a) => { const n = { ...a }; delete n[id]; return n; });
     try {
       const r = await api<{ allocations: Alloc[] }>(`/goals/${id}/progress`);
       setAllocs((a) => ({ ...a, [id]: r.allocations }));
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { setFerr(e.message); }
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -51,6 +55,7 @@ export default function GoalsPage() {
         setMsg("Target tabungan dibuat.");
       }
       setEditId(null);
+      setFormOpen(false);
       setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
       reload();
     } catch (e: any) {
@@ -58,7 +63,16 @@ export default function GoalsPage() {
     }
   };
 
+  const openAdd = () => {
+    setEditId(null);
+    setFerr("");
+    setMsg("");
+    setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
+    setFormOpen(true);
+  };
+
   const startEdit = (g: Goal) => {
+    setFormOpen(true);
     setEditId(g.id);
     setFerr("");
     setMsg("");
@@ -69,7 +83,6 @@ export default function GoalsPage() {
       owner_member_id: g.owner_member_id || "",
       description: g.description || "",
     });
-    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
   };
 
   const allocate = async () => {
@@ -87,34 +100,42 @@ export default function GoalsPage() {
     }
   };
 
-  const release = async (g: Goal, id: string) => {
-    if (!confirm("Keluarkan alokasi dari target ini?")) return;
+  const release = (g: Goal, id: string) => setReleaseTarget({ goal: g, id });
+  const doRelease = async () => {
+    if (!releaseTarget) return;
     try {
-      await api(`/goals/${g.id}/allocations/${id}/release`, { method: "POST" });
+      await api(`/goals/${releaseTarget.goal.id}/allocations/${releaseTarget.id}/release`, { method: "POST" });
+      setReleaseTarget(null);
+      setMsg("Alokasi dikeluarkan; dana kembali tersedia di dompet.");
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setReleaseTarget(null);
+      setFerr(e.message);
     }
   };
 
-  const close = async (g: Goal) => {
-    if (!confirm("Tandai target selesai?")) return;
+  const close = (g: Goal) => setCloseTarget(g);
+  const doClose = async () => {
+    if (!closeTarget) return;
     try {
-      await api(`/goals/${g.id}`, {
+      await api(`/goals/${closeTarget.id}`, {
         method: "PUT",
         json: {
-          name: g.name,
-          description: g.description,
-          target_amount: g.target_amount,
-          target_date: g.target_date,
+          name: closeTarget.name,
+          description: closeTarget.description,
+          target_amount: closeTarget.target_amount,
+          target_date: closeTarget.target_date,
           owner_member_id: null,
-          goal_type: g.goal_type,
+          goal_type: closeTarget.goal_type,
           status: "achieved",
         },
       });
+      setCloseTarget(null);
+      setMsg(`Target "${closeTarget.name}" ditandai selesai.`);
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setCloseTarget(null);
+      setFerr(e.message);
     }
   };
 
@@ -126,6 +147,11 @@ export default function GoalsPage() {
   return (
     <Shell title="Tabungan & Target" subtitle="Alokasikan dana dari dompet ke target; alokasi tidak dihitung sebagai pengeluaran.">
       {err ? <p className="err">{err}</p> : null}
+      <div className="row" style={{ marginBottom: 12 }}>
+        <AddButton label="Target baru" onClick={openAdd} />
+        {msg && !formOpen ? <span className="ok" style={{ margin: 0 }}>{msg}</span> : null}
+        {ferr && !formOpen ? <span className="err" style={{ margin: 0 }}>{ferr}</span> : null}
+      </div>
 
       <div className="grid c2">
         {(data ?? []).map((g) => (
@@ -181,8 +207,8 @@ export default function GoalsPage() {
         {(data ?? []).length === 0 ? <p className="muted">Belum ada target.</p> : null}
       </div>
 
-      <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>{editId ? "Ubah target" : "Target baru"}</h2>
+      <Modal open={formOpen} onClose={() => { setFormOpen(false); setEditId(null); }} title={editId ? "Ubah target" : "Target baru"}>
+      <form onSubmit={submit}>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -210,13 +236,31 @@ export default function GoalsPage() {
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
             {editId ? (
-              <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" }); }}>Batal</button>
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setFormOpen(false); setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" }); }}>Batal</button>
             ) : null}
           </div>
         </div>
-        {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}
       </form>
+      </Modal>
+      <Confirm
+        open={!!releaseTarget}
+        tone="danger"
+        title="Keluarkan alokasi ini?"
+        message={releaseTarget ? `Dana akan dikembalikan ke dompet dan tidak lagi terhitung di target "${releaseTarget.goal.name}".` : ""}
+        confirmLabel="Ya, keluarkan"
+        onConfirm={doRelease}
+        onCancel={() => setReleaseTarget(null)}
+      />
+      <Confirm
+        open={!!closeTarget}
+        title="Tandai target selesai?"
+        message={closeTarget ? `"${closeTarget.name}" akan ditandai tercapai.` : ""}
+        detail={closeTarget ? <div className="row"><span>Terlumpul</span><b>{money(closeTarget.allocated)}</b></div> : null}
+        confirmLabel="Ya, tandai selesai"
+        onConfirm={doClose}
+        onCancel={() => setCloseTarget(null)}
+      />
     </Shell>
   );
 }

@@ -97,11 +97,16 @@ pub async fn update(
     user: AuthUser,
     Path(id): Path<Uuid>,
     Json(input): Json<BillInput>,
-) -> AppResult<Json<Bill>> {
+) -> AppResult<Json<Value>> {
+    if input.name.trim().is_empty() || input.amount <= Decimal::ZERO {
+        return Err(AppError::BadRequest("name and positive amount required".into()));
+    }
     let repeat = repeat_of(&input.repeat_kind)?;
+    let mut tx = state.pool.begin().await?;
     let row = sqlx::query_as::<_, Bill>(
         "update bills set name = $1, amount = $2, due_date = $3, wallet_id = $4, category_id = $5,
-            notes = $6, repeat_kind = $7, updated_at = now()
+            notes = $6, repeat_kind = $7, updated_at = now(),
+            reminded_at = case when due_date <> $3 then null else reminded_at end
          where id = $8 and family_id = $9
          returning id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at",
     )
@@ -114,10 +119,48 @@ pub async fn update(
     .bind(repeat)
     .bind(id)
     .bind(user.family_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::NotFound("bill not found".into()))?;
-    Ok(Json(row))
+    // Tagihan yang sudah dibayar lalu diubah jadi bulanan: siapkan tagihan berikutnya
+    // kalau belum ada tagihan belum-bayar dengan nama yang sama.
+    let mut next_id: Option<Uuid> = None;
+    if row.status == "paid" && row.repeat_kind == "monthly" {
+        let pending: i64 = sqlx::query_scalar(
+            "select count(*) from bills where family_id = $1 and name = $2 and status = 'unpaid'",
+        )
+        .bind(user.family_id)
+        .bind(&row.name)
+        .fetch_one(&mut *tx)
+        .await?;
+        if pending == 0 {
+            let next_due = row
+                .due_date
+                .checked_add_months(chrono::Months::new(1))
+                .unwrap_or(row.due_date + chrono::Duration::days(28));
+            next_id = Some(
+                sqlx::query_scalar(
+                    "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes, repeat_kind)
+                     values ($1,$2,$3,$4,$5,$6,$7,'monthly') returning id",
+                )
+                .bind(user.family_id)
+                .bind(&row.name)
+                .bind(row.amount)
+                .bind(next_due)
+                .bind(row.wallet_id)
+                .bind(row.category_id)
+                .bind(&row.notes)
+                .fetch_one(&mut *tx)
+                .await?,
+            );
+        }
+    }
+    tx.commit().await?;
+    let mut out = serde_json::to_value(&row).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("next_bill_id".into(), json!(next_id));
+    }
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]

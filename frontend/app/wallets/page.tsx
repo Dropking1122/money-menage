@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
+import { AddButton, Confirm, Modal } from "@/components/Modal";
 import { api, money } from "@/lib/api";
 
 type Wallet = {
@@ -19,6 +20,8 @@ export default function WalletsPage() {
   // Filter pemilik: "" = semua, "shared" = dompet bersama, atau id anggota untuk saldo pribadinya.
   const [owner, setOwner] = useState("");
   const [ferr, setFerr] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [arch, setArch] = useState<Wallet | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +51,7 @@ export default function WalletsPage() {
         setMsg("Dompet dibuat.");
       }
       setEditId(null);
+      setFormOpen(false);
       setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" });
       reload();
     } catch (e: any) {
@@ -57,7 +61,16 @@ export default function WalletsPage() {
 
   const setErr2 = (v: string) => setFerr(v);
 
+  const openAdd = () => {
+    setEditId(null);
+    setFerr("");
+    setMsg("");
+    setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" });
+    setFormOpen(true);
+  };
+
   const startEdit = (w: Wallet) => {
+    setFormOpen(true);
     setEditId(w.id);
     setFerr("");
     setMsg("");
@@ -70,13 +83,17 @@ export default function WalletsPage() {
     });
   };
 
-  const archive = async (w: Wallet) => {
-    if (!confirm(`Arsipkan dompet "${w.name}"? Saldo harus nol.`)) return;
+  const archive = (w: Wallet) => setArch(w);
+  const doArchive = async () => {
+    if (!arch) return;
     try {
-      await api(`/wallets/${w.id}`, { method: "DELETE", json: { active: false } });
+      await api(`/wallets/${arch.id}`, { method: "DELETE", json: { active: false } });
+      setArch(null);
+      setMsg(`Dompet "${arch.name}" diarsipkan.`);
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setArch(null);
+      setFerr(e.message);
     }
   };
 
@@ -103,8 +120,11 @@ export default function WalletsPage() {
           <span className="push muted" style={{ fontSize: 13 }}>
             Saldo {money(sumBalance)} · tersedia {money(sumFree)}
           </span>
+          <AddButton label="Tambah dompet" onClick={openAdd} />
         </div>
         {err ? <p className="err">{err}</p> : null}
+        {msg ? <p className="ok" style={{ marginBottom: 8 }}>{msg}</p> : null}
+        {ferr ? <p className="err" style={{ marginBottom: 8 }}>{ferr}</p> : null}
         <div className="tw"><table>
           <thead>
             <tr>
@@ -140,8 +160,8 @@ export default function WalletsPage() {
         </table></div>
       </div>
 
-      <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>{editId ? "Ubah dompet" : "Tambah dompet"}</h2>
+      <Modal open={formOpen} onClose={() => { setFormOpen(false); setEditId(null); }} title={editId ? "Ubah dompet" : "Tambah dompet"} subtitle={editId ? "Saldo awal tidak diubah lewat ubah." : undefined}>
+      <form onSubmit={submit}>
         <div className="form">
           <div>
             <label>Nama</label>
@@ -175,12 +195,22 @@ export default function WalletsPage() {
           </div>
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
-            {editId ? <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" }); }}>Batal</button> : null}
+            {editId ? <button type="button" className="ghost" onClick={() => { setEditId(null); setFormOpen(false); setForm({ name: "", type: "shared", owner_member_id: "", opening_balance: "", description: "" }); }}>Batal</button> : null}
           </div>
         </div>
-        {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}
       </form>
+      </Modal>
+      <Confirm
+        open={!!arch}
+        tone="danger"
+        title="Arsipkan dompet ini?"
+        message={arch ? `"${arch.name}" akan disembunyikan dari daftar aktif.` : ""}
+        detail={arch ? <div className="row"><span>Saldo saat ini</span><b>{money(arch.balance)}</b></div> : null}
+        confirmLabel="Ya, arsipkan"
+        onConfirm={doArchive}
+        onCancel={() => setArch(null)}
+      />
     </Shell>
   );
 }

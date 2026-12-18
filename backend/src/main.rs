@@ -62,7 +62,17 @@ pub async fn run() {
             }
         })
     };
-    let _ = (cleanup_task, recurring_task);
+    let push_task = {
+        let state = state.clone();
+        tokio::spawn(async move {
+            // pengingat tagihan: cek tiap 5 menit (idempoten lewat bills.reminded_at)
+            loop {
+                api::push::notify_due(&state).await;
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        })
+    };
+    let _ = (cleanup_task, recurring_task, push_task);
 
     let app = Router::new()
         .route("/health", get(health))
@@ -127,6 +137,11 @@ pub async fn run() {
         .route("/recurring", get(api::recurring::list).post(api::recurring::create))
         .route("/recurring/{id}", put(api::recurring::update))
         .route("/recurring/run", post(api::recurring::run_now))
+        .route("/push/public-key", get(api::push::public_key))
+        .route("/push/subscribe", post(api::push::subscribe))
+        .route("/push/unsubscribe", post(api::push::unsubscribe))
+        .route("/push/status", get(api::push::status))
+        .route("/push/test", post(api::push::test_push))
         .route("/reports/people", get(api::reports::people))
         .route("/reports/overview", get(api::reports::overview))
         .route("/reports/summary", get(api::reports::summary))

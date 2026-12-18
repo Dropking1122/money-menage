@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
+import { AddButton, Confirm, Modal } from "@/components/Modal";
 import { api, money, today } from "@/lib/api";
 
 type Wallet = { id: string; name: string; type: string; balance: string; owner_member_id: string | null };
@@ -34,6 +35,9 @@ export default function TransactionsPage() {
   // editId = transaksi yang sedang diubah; editPosted menentukan jalur simpan (draft: PUT, posted: replace).
   const [editId, setEditId] = useState<string | null>(null);
   const [editPosted, setEditPosted] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [pendingReplace, setPendingReplace] = useState<{ payload: any; replace: () => Promise<void> } | null>(null);
+  const [revTarget, setRevTarget] = useState<Tx | null>(null);
 
   const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
@@ -78,24 +82,25 @@ export default function TransactionsPage() {
       if (form.member_id) payload.member_id = form.member_id;
       if (editId) {
         if (editPosted) {
-          if (
-            !confirm(
-              "Transaksi ini sudah diposting. Menyimpan perubahan akan membatalkan transaksi lama (reversal) dan mencatat transaksi baru. Lanjutkan?"
-            )
-          )
-            return;
-          await api(`/transactions/${editId}/replace`, { method: "POST", json: payload });
-          setMsg("Transaksi diperbarui: transaksi lama dibatalkan, transaksi baru dicatat.");
-        } else {
-          await api(`/transactions/${editId}`, { method: "PUT", json: payload });
-          setMsg("Transaksi diperbarui.");
+          const id = editId;
+          setPendingReplace({
+            payload,
+            replace: async () => {
+              await api(`/transactions/${id}/replace`, { method: "POST", json: payload });
+              setMsg("Transaksi diperbarui: transaksi lama dibatalkan, transaksi baru dicatat.");
+            },
+          });
+          return;
         }
+        await api(`/transactions/${editId}`, { method: "PUT", json: payload });
+        setMsg("Transaksi diperbarui.");
       } else {
         await api("/transactions", { json: payload });
         setMsg("Transaksi tersimpan.");
       }
       setEditId(null);
       setEditPosted(false);
+      setFormOpen(false);
       setForm({ ...EMPTY, wallet_id: form.wallet_id });
       reload();
     } catch (e: any) {
@@ -104,6 +109,7 @@ export default function TransactionsPage() {
   };
 
   const startEdit = (t: Tx) => {
+    setFormOpen(true);
     setEditId(t.id);
     setEditPosted(t.status === "posted");
     setErr("");
@@ -118,31 +124,59 @@ export default function TransactionsPage() {
       transaction_date: t.transaction_date,
       description: t.description || "",
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const cancelEdit = () => {
     setEditId(null);
     setEditPosted(false);
+    setFormOpen(false);
     setForm({ ...EMPTY, wallet_id: form.wallet_id });
   };
 
-  const reverse = async (t: Tx) => {
-    if (!confirm(`Batalkan transaksi "${t.description || t.transaction_type}" sebesar ${money(t.amount)}? Reversal akan dicatat di ledger.`)) return;
+  const openAdd = () => {
+    setEditId(null);
+    setEditPosted(false);
+    setErr("");
+    setForm({ ...EMPTY, wallet_id: form.wallet_id });
+    setFormOpen(true);
+  };
+
+  const confirmReplace = async () => {
+    if (!pendingReplace) return;
     try {
-      await api(`/transactions/${t.id}/reverse`, { method: "POST" });
+      await pendingReplace.replace();
+      setPendingReplace(null);
+      setEditId(null);
+      setEditPosted(false);
+      setFormOpen(false);
+      setForm({ ...EMPTY, wallet_id: form.wallet_id });
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setPendingReplace(null);
+      setErr(e.message);
     }
   };
+
+  const confirmReverse = async () => {
+    if (!revTarget) return;
+    try {
+      await api(`/transactions/${revTarget.id}/reverse`, { method: "POST" });
+      setRevTarget(null);
+      reload();
+    } catch (e: any) {
+      setRevTarget(null);
+      setErr(e.message);
+    }
+  };
+
+  const reverse = (t: Tx) => setRevTarget(t);
 
   const postDraft = async (t: Tx) => {
     try {
       await api(`/transactions/${t.id}/post`, { method: "POST" });
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setErr(e.message);
     }
   };
 
@@ -151,9 +185,9 @@ export default function TransactionsPage() {
     fd.append("file", file);
     try {
       await api(`/transactions/${t.id}/attachments`, { method: "POST", body: fd });
-      alert("Bukti terunggah: " + file.name);
+      setMsg("Bukti terunggah: " + file.name);
     } catch (e: any) {
-      alert("Gagal unggah: " + e.message);
+      setErr("Gagal unggah: " + e.message);
     }
   };
 
@@ -163,13 +197,13 @@ export default function TransactionsPage() {
 
   return (
     <Shell title="Transaksi" subtitle="Catat pemasukan, pengeluaran, transfer antar dompet, dan penyesuaian.">
-      <form className="card" onSubmit={submit}>
-        <h2>{editId ? (editPosted ? "Ubah transaksi (sudah diposting)" : "Ubah transaksi (draft)") : "Tambah transaksi"}</h2>
-        {editId && editPosted ? (
-          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-            Menyimpan akan membatalkan transaksi lama lewat reversal lalu mencatat transaksi baru — jejak ledger tetap utuh.
-          </p>
-        ) : null}
+      <Modal
+        open={formOpen}
+        onClose={cancelEdit}
+        title={editId ? (editPosted ? "Ubah transaksi terposting" : "Ubah transaksi draft") : "Tambah transaksi"}
+        subtitle={editId && editPosted ? "Transaksi lama akan dibatalkan (reversal) lalu transaksi baru dicatat." : undefined}
+      >
+      <form onSubmit={submit}>
         <div className="form">
           <div>
             <label>Jenis</label>
@@ -246,10 +280,12 @@ export default function TransactionsPage() {
         {msg ? <p className="ok">{msg}</p> : null}
         {err ? <p className="err">{err}</p> : null}
       </form>
+      </Modal>
 
-      <div className="card" style={{ marginTop: 14 }}>
+      <div className="card">
         <div className="row" style={{ marginBottom: 10 }}>
           <h2>Riwayat</h2>
+          <AddButton label="Tambah transaksi" onClick={openAdd} />
           <div className="push row">
             <input style={{ width: 140 }} placeholder="Cari keterangan" value={filter.q} onChange={(e) => { setPage(1); setFilter({ ...filter, q: e.target.value }); }} />
             <select style={{ width: 120 }} value={filter.member} onChange={(e) => { setPage(1); setFilter({ ...filter, member: e.target.value }); }}>
@@ -265,6 +301,8 @@ export default function TransactionsPage() {
             </select>
           </div>
         </div>
+        {err && !formOpen ? <p className="err">{err}</p> : null}
+        {msg && !formOpen ? <p className="ok" style={{ marginBottom: 8 }}>{msg}</p> : null}
         {lerr ? <p className="err">{lerr}</p> : null}
         <div className="tw"><table>
           <thead>
@@ -323,6 +361,25 @@ export default function TransactionsPage() {
           </div>
         </div>
       </div>
+      <Confirm
+        open={!!revTarget}
+        tone="danger"
+        title="Batalkan transaksi ini?"
+        message={revTarget ? `${revTarget.description || revTarget.transaction_type} · ${money(revTarget.amount)}` : ""}
+        detail={<span>Reversal dicatat di ledger sebagai transaksi baru. Jejak lama tetap tersimpan.</span>}
+        confirmLabel="Ya, batalkan"
+        onConfirm={confirmReverse}
+        onCancel={() => setRevTarget(null)}
+      />
+      <Confirm
+        open={!!pendingReplace}
+        title="Simpan perubahan transaksi?"
+        message="Transaksi ini sudah diposting."
+        detail={<span>Transaksi lama dibatalkan lewat reversal, lalu transaksi baru dicatat. Jejak ledger tetap utuh.</span>}
+        confirmLabel="Ya, simpan perubahan"
+        onConfirm={confirmReplace}
+        onCancel={() => setPendingReplace(null)}
+      />
     </Shell>
   );
 }

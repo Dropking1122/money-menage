@@ -728,3 +728,64 @@ html.theme-vt::view-transition-new(root) { animation: themeMorph .5s cubic-bezie
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- modal / popup (tambah & konfirmasi) ---------- */
+.modal-layer { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; }
+.modal-back {
+  position: absolute; inset: 0; background: rgba(6, 12, 22, .52); backdrop-filter: blur(3px);
+  animation: modalFade .2s ease both;
+}
+.modal {
+  position: relative; width: min(560px, 100%); max-height: min(88vh, 780px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 18px;
+  box-shadow: 0 24px 70px -24px rgba(10, 18, 32, .65);
+  animation: modalIn .3s cubic-bezier(.22,1,.36,1) both;
+}
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.modal-head h2 { margin: 0; font-size: 18px; }
+.modal-head p { margin: 4px 0 0; font-size: 12.5px; }
+.modal-body .form { margin-top: 0; }
+.modal .row { margin-top: 4px; }
+.modal p.err, .modal p.ok { margin: 10px 0 0; }
+.modal.confirm { width: min(420px, 100%); text-align: center; padding: 22px 18px 18px; }
+.confirm-icon {
+  width: 46px; height: 46px; margin: 0 auto 10px; border-radius: 16px; display: grid; place-items: center;
+  font-size: 22px; font-weight: 800; background: var(--brand-soft); color: var(--brand);
+}
+.confirm-icon.danger { background: var(--neg-soft); color: var(--neg); }
+.confirm-title { margin: 0; font-size: 17px; }
+.confirm-msg { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.confirm-detail {
+  margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-soft);
+  border: 1px solid var(--line); font-size: 13px; text-align: left; display: grid; gap: 4px;
+}
+.confirm-detail b { font-size: 18px; }
+.confirm-detail .row { margin: 0; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.modal.confirm .modal-actions { justify-content: center; }
+.modal.confirm .modal-actions button { min-width: 120px; }
+.add-btn {
+  display: inline-flex; align-items: center; gap: 6px; font-weight: 650;
+}
+.add-btn span { font-size: 16px; line-height: 1; }
+.card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.card-head h2 { margin: 0; }
+.field-hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.permission-note {
+  margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg-soft);
+  border: 1px solid var(--line); font-size: 12.5px; color: var(--muted);
+}
+@keyframes modalIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
+@media (max-width: 640px) {
+  .modal-layer { place-items: end center; padding: 0; }
+  .modal {
+    width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0; padding: 18px 16px;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+    animation: sheetUp .32s cubic-bezier(.22,1,.36,1) both;
+  }
+  .modal.confirm { width: 100%; border-radius: 22px 22px 0 0; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions button { flex: 1 1 auto; }
+}

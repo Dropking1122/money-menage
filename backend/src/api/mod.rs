@@ -9,3 +9,4 @@ pub mod recurring;
 pub mod reports;
 pub mod transactions;
 pub mod wallets;
+pub mod push;

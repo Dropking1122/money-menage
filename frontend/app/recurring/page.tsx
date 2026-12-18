@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
+import { AddButton, Modal } from "@/components/Modal";
 import { api, money, today } from "@/lib/api";
 
 type Recurring = {
@@ -23,6 +24,7 @@ export default function RecurringPage() {
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,10 +46,12 @@ export default function RecurringPage() {
         await api(`/recurring/${editId}`, { method: "PUT", json: payload });
         setMsg("Transaksi rutin diperbarui.");
         setEditId(null);
+        setFormOpen(false);
         setForm({ ...form, amount: "", description: "" });
       } else {
         await api("/recurring", { json: payload });
         setMsg("Transaksi rutin dibuat.");
+        setFormOpen(false);
         setForm({ ...form, amount: "", description: "" });
       }
       reload();
@@ -56,7 +60,16 @@ export default function RecurringPage() {
     }
   };
 
+  const openAdd = () => {
+    setEditId(null);
+    setFerr("");
+    setMsg("");
+    setForm({ ...form, amount: "", description: "" });
+    setFormOpen(true);
+  };
+
   const startEdit = (r: Recurring) => {
+    setFormOpen(true);
     setEditId(r.id);
     setFerr("");
     setMsg("");
@@ -92,7 +105,7 @@ export default function RecurringPage() {
       });
       reload();
     } catch (e: any) {
-      alert(e.message);
+      setFerr(e.message);
     }
   };
 
@@ -111,11 +124,14 @@ export default function RecurringPage() {
   return (
     <Shell title="Transaksi Rutin" subtitle="Pemasukan atau pengeluaran berulang; dijalankan otomatis tiap menit oleh server.">
       <div className="card">
-        <div className="row">
+        <div className="row" style={{ marginBottom: 8 }}>
           <h2>Daftar rutin</h2>
+          <AddButton label="Tambah rutin" onClick={openAdd} />
           <button className="ghost small push" onClick={runNow}>Jalankan sekarang</button>
         </div>
         {err ? <p className="err">{err}</p> : null}
+        {msg && !formOpen ? <p className="ok" style={{ marginBottom: 8 }}>{msg}</p> : null}
+        {ferr && !formOpen ? <p className="err" style={{ marginBottom: 8 }}>{ferr}</p> : null}
         <div className="tw"><table>
           <thead>
             <tr>
@@ -148,8 +164,8 @@ export default function RecurringPage() {
         </table></div>
       </div>
 
-      <form className="card" style={{ marginTop: 14 }} onSubmit={submit}>
-        <h2>{editId ? "Ubah rutin" : "Tambah rutin"}</h2>
+      <Modal open={formOpen} onClose={() => { setFormOpen(false); setEditId(null); }} title={editId ? "Ubah rutin" : "Tambah rutin"} subtitle="Dijalankan otomatis oleh server sesuai jadwal.">
+      <form onSubmit={submit}>
         <div className="form">
           <div>
             <label>Jenis</label>
@@ -207,13 +223,13 @@ export default function RecurringPage() {
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
             {editId ? (
-              <button type="button" className="ghost" onClick={() => { setEditId(null); setForm({ ...form, amount: "", description: "" }); }}>Batal</button>
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setFormOpen(false); setForm({ ...form, amount: "", description: "" }); }}>Batal</button>
             ) : null}
           </div>
         </div>
-        {msg ? <p className="ok">{msg}</p> : null}
         {ferr ? <p className="err">{ferr}</p> : null}
       </form>
+      </Modal>
     </Shell>
   );
 }

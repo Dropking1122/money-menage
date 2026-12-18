@@ -25,6 +25,8 @@ dotenvy = "0.15"
 rust_xlsxwriter = "0.79"
 zip = "2"
 time = "0.3"
+web-push = "0.11"
+base64 = "0.22"
 
 [profile.release]
 opt-level = 2

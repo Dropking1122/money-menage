@@ -1,4 +1,4 @@
-const CACHE = "menage-v3";
+const CACHE = "menage-v4";
 const SHELL = [
   "/",
   "/offline.html",
@@ -58,5 +58,38 @@ self.addEventListener("fetch", (e) => {
           (hit) => hit || caches.match("/offline.html").then((off) => off || caches.match("/"))
         )
       )
+  );
+});
+
+// Push notification: pengingat tagihan (backend kirim 5 hari sebelum jatuh tempo).
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (_) { data = { title: "Menage", body: e.data ? e.data.text() : "" }; }
+  const title = data.title || "Menage";
+  e.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || "",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: data.tag || undefined,
+      renotify: true,
+      data: { url: data.url || "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.location.origin) && "focus" in c) {
+          c.navigate(target);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(target);
+    })
   );
 });

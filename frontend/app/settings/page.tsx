@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
+import { AddButton, Confirm, Modal } from "@/components/Modal";
 import { api } from "@/lib/api";
 
 type Family = { id: string; name: string; currency: string; timezone: string };
@@ -25,10 +26,99 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [logoVer, setLogoVer] = useState(0);
+  const [catOpen, setCatOpen] = useState(false);
+  const [catDel, setCatDel] = useState<Category | null>(null);
+  const [pushState, setPushState] = useState<"loading" | "unsupported" | "off" | "denied" | "on">("loading");
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState("");
 
   useEffect(() => {
     if (family) setFam({ name: family.name, currency: family.currency, timezone: family.timezone });
   }, [family]);
+
+  useEffect(() => {
+    (async () => {
+      if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        setPushState("unsupported");
+        return;
+      }
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) setPushState("on");
+        else setPushState(Notification.permission === "denied" ? "denied" : "off");
+      } catch {
+        setPushState("off");
+      }
+    })();
+  }, []);
+
+  const b64 = (s: string) => {
+    const pad = "=".repeat((4 - (s.length % 4)) % 4);
+    const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+  };
+
+  const enablePush = async () => {
+    setPushBusy(true);
+    setPushMsg("");
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        setPushState(perm === "denied" ? "denied" : "off");
+        setPushMsg("Izin notifikasi ditolak browser.");
+        return;
+      }
+      const { public_key } = await api<{ public_key: string }>("/push/public-key");
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(public_key) });
+      }
+      const j: any = sub.toJSON();
+      await api("/push/subscribe", {
+        json: { endpoint: j.endpoint, keys: j.keys, user_agent: navigator.userAgent },
+      });
+      setPushState("on");
+      setPushMsg("Pengingat aktif di perangkat ini. Notifikasi dikirim 5 hari sebelum jatuh tempo.");
+    } catch (e: any) {
+      setPushMsg("Gagal mengaktifkan: " + e.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const disablePush = async () => {
+    setPushBusy(true);
+    setPushMsg("");
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await api("/push/unsubscribe", { json: { endpoint: sub.endpoint } }).catch(() => null);
+        await sub.unsubscribe();
+      }
+      setPushState("off");
+      setPushMsg("Pengingat dimatikan di perangkat ini.");
+    } catch (e: any) {
+      setPushMsg("Gagal mematikan: " + e.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const sendTestPush = async () => {
+    setPushBusy(true);
+    setPushMsg("");
+    try {
+      const r = await api<{ sent: number; total: number }>("/push/test", { method: "POST" });
+      setPushMsg(`Notifikasi uji terkirim${r.sent ? ` ke ${r.sent} perangkat.` : " (server push tidak merespons; cek izin browser)."}`);
+    } catch (e: any) {
+      setPushMsg(e.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const run = async (fn: () => Promise<any>, ok: string) => {
     setErr("");
@@ -58,18 +148,29 @@ export default function SettingsPage() {
         await api("/categories", { json: cat });
       }
       setCatEdit(null);
+      setCatOpen(false);
       setCat({ name: "", kind: cat.kind });
       reloadCats();
     }, catEdit ? "Kategori diperbarui." : "Kategori ditambahkan.");
   };
 
+  const openCatAdd = () => {
+    setCatEdit(null);
+    setCat({ name: "", kind: cat.kind });
+    setCatOpen(true);
+  };
+
   const editCat = (c: Category) => {
     setCatEdit(c.id);
     setCat({ name: c.name, kind: c.kind });
+    setCatOpen(true);
   };
 
-  const delCat = (c: Category) => {
-    if (!confirm(`Hapus kategori "${c.name}"?`)) return;
+  const delCat = (c: Category) => setCatDel(c);
+  const doDelCat = () => {
+    if (!catDel) return;
+    const c = catDel;
+    setCatDel(null);
     run(async () => {
       await api(`/categories/${c.id}`, { method: "DELETE" });
       reloadCats();
@@ -115,7 +216,7 @@ export default function SettingsPage() {
   const changePw = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
-      await api("/auth/password", { method: "POST", json: { current_password: pw.current, new_password: pw.next } });
+      await api("/auth/password", { method: "PUT", json: { current_password: pw.current, new_password: pw.next } });
       setPw({ current: "", next: "" });
     }, "Password diganti.");
   };
@@ -162,6 +263,33 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        <div className="card">
+          <h2>Pengingat tagihan</h2>
+          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+            Notifikasi push dikirim 5 hari sebelum tagihan jatuh tempo, langsung ke perangkat ini walau app sedang tidak dibuka.
+          </p>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            {pushState === "on" ? (
+              <>
+                <span className="tag posted">aktif</span>
+                <button type="button" className="ghost small" disabled={pushBusy} onClick={sendTestPush}>Kirim notifikasi uji</button>
+                <button type="button" className="ghost small" disabled={pushBusy} onClick={disablePush}>Matikan</button>
+              </>
+            ) : pushState === "unsupported" ? (
+              <span className="muted" style={{ fontSize: 13 }}>Browser ini tidak mendukung notifikasi push.</span>
+            ) : pushState === "denied" ? (
+              <span className="muted" style={{ fontSize: 13 }}>
+                Izin notifikasi diblokir. Aktifkan lewat pengaturan situs di browser, lalu muat ulang halaman ini.
+              </span>
+            ) : (
+              <button type="button" className="small" disabled={pushBusy || pushState === "loading"} onClick={enablePush}>
+                {pushBusy ? "Menyiapkan…" : "Aktifkan pengingat"}
+              </button>
+            )}
+          </div>
+          {pushMsg ? <p className="permission-note">{pushMsg}</p> : null}
+        </div>
+
         <form className="card" onSubmit={changePw}>
           <h2>Ganti password admin</h2>
           <div className="form">
@@ -178,7 +306,10 @@ export default function SettingsPage() {
         </form>
 
         <div className="card">
-          <h2>Kategori</h2>
+          <div className="card-head">
+            <h2>Kategori</h2>
+            <AddButton label="Tambah kategori" onClick={openCatAdd} />
+          </div>
           <div className="tw mid"><table>
             <tbody>
               {(cats ?? []).map((c) => (
@@ -194,17 +325,6 @@ export default function SettingsPage() {
               {(cats ?? []).length === 0 ? <tr><td className="muted">Belum ada kategori.</td></tr> : null}
             </tbody>
           </table></div>
-          <form className="row" style={{ marginTop: 10 }} onSubmit={addCat}>
-            <input value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} placeholder="Nama kategori" required />
-            <select value={cat.kind} onChange={(e) => setCat({ ...cat, kind: e.target.value })} style={{ maxWidth: 130 }}>
-              <option value="expense">Pengeluaran</option>
-              <option value="income">Pemasukan</option>
-            </select>
-            <button type="submit" className="small">{catEdit ? "Simpan" : "Tambah"}</button>
-            {catEdit ? (
-              <button type="button" className="ghost small" onClick={() => { setCatEdit(null); setCat({ name: "", kind: cat.kind }); }}>Batal</button>
-            ) : null}
-          </form>
         </div>
 
         <div className="card">
@@ -285,6 +405,43 @@ export default function SettingsPage() {
           </table></div>
         </div>
       </div>
+
+      <Modal
+        open={catOpen}
+        onClose={() => { setCatOpen(false); setCatEdit(null); }}
+        title={catEdit ? "Ubah kategori" : "Tambah kategori"}
+      >
+        <form onSubmit={addCat}>
+          <div className="form">
+            <div>
+              <label>Nama kategori</label>
+              <input value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} required />
+            </div>
+            <div>
+              <label>Jenis</label>
+              <select value={cat.kind} onChange={(e) => setCat({ ...cat, kind: e.target.value })}>
+                <option value="expense">Pengeluaran</option>
+                <option value="income">Pemasukan</option>
+              </select>
+            </div>
+            <div className="wide row">
+              <button type="submit">{catEdit ? "Simpan perubahan" : "Simpan"}</button>
+              <button type="button" className="ghost" onClick={() => { setCatOpen(false); setCatEdit(null); }}>Batal</button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      <Confirm
+        open={!!catDel}
+        tone="danger"
+        title="Hapus kategori ini?"
+        message={catDel ? `"${catDel.name}" akan dihapus.` : ""}
+        detail={<span>Kategori yang dipakai transaksi/tagihan tidak bisa dihapus.</span>}
+        confirmLabel="Ya, hapus"
+        onConfirm={doDelCat}
+        onCancel={() => setCatDel(null)}
+      />
     </Shell>
   );
 }
