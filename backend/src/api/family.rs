@@ -1,4 +1,4 @@
-use axum::extract::{Multipart, Query, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -6,6 +6,8 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use image::imageops::FilterType;
+use image::{DynamicImage, Rgba, RgbaImage};
 use uuid::Uuid;
 
 use crate::auth::{AppState, AuthUser};
@@ -145,6 +147,7 @@ pub async fn upload_logo(
         tokio::fs::write(logo_path(&state, ext), &data)
             .await
             .map_err(|e| AppError::Internal(e.to_string()))?;
+        let _ = render_icons(&state, &data).await;
         crate::activity::log(&state.pool, user.family_id, user.user_id, "family.logo", "family", Some(user.family_id), json!({})).await;
         return Ok(Json(json!({"ok": true, "ext": ext})));
     }
@@ -178,6 +181,167 @@ pub async fn delete_logo(State(state): State<AppState>, user: AuthUser) -> AppRe
     for (_, ext) in LOGO_TYPES {
         let _ = tokio::fs::remove_file(logo_path(&state, ext)).await;
     }
+    let _ = tokio::fs::remove_dir_all(icons_dir(&state)).await;
     crate::activity::log(&state.pool, user.family_id, user.user_id, "family.logo.reset", "family", Some(user.family_id), json!({})).await;
     Ok(Json(json!({"ok": true})))
+}
+
+
+// ---------- ikon PWA & favicon turunan dari logo ----------
+// Ikon 192/512/apple-touch/maskable/favicon dibuat ulang tiap logo diunggah dan
+// disimpan di {uploads}/icons; kalau belum ada logo, endpoint menyajikan ikon bawaan.
+
+const ICON_NAMES: [(&str, u32); 4] = [
+    ("icon-192.png", 192),
+    ("icon-512.png", 512),
+    ("apple-touch-icon.png", 180),
+    ("icon-maskable-512.png", 512),
+];
+
+fn icons_dir(state: &AppState) -> String {
+    format!("{}/icons", state.cfg.uploads())
+}
+
+fn ico_from_png(png: &[u8]) -> Vec<u8> {
+    // ICO dengan PNG terkompresi (didukung semua browser modern): 32x32, 32bpp
+    let mut out = Vec::with_capacity(22 + png.len());
+    out.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+    out.push(32);
+    out.push(32);
+    out.extend_from_slice(&[0, 0, 1, 0, 32, 0]);
+    out.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    out.extend_from_slice(&22u32.to_le_bytes());
+    out.extend_from_slice(png);
+    out
+}
+
+async fn render_icons(state: &AppState, data: &[u8]) -> Result<(), String> {
+    let img = image::load_from_memory(data).map_err(|e| e.to_string())?;
+    let dir = icons_dir(state);
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let png = |img: DynamicImage| -> Result<Vec<u8>, String> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        Ok(buf.into_inner())
+    };
+    for (name, size) in ICON_NAMES {
+        let out = if name == "icon-maskable-512.png" {
+            // latar warna brand + logo 78% di tengah supaya aman di area mask
+            let logo = img.resize(400, 400, FilterType::Lanczos3).to_rgba8();
+            let mut canvas = RgbaImage::from_pixel(512, 512, Rgba([15, 118, 110, 255]));
+            let (w, h) = logo.dimensions();
+            image::imageops::overlay(&mut canvas, &logo, ((512 - w) / 2) as i64, ((512 - h) / 2) as i64);
+            DynamicImage::ImageRgba8(canvas)
+        } else {
+            img.resize_to_fill(size, size, FilterType::Lanczos3)
+        };
+        let bytes = png(out)?;
+        tokio::fs::write(format!("{dir}/{name}"), bytes)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let fav = png(img.resize_to_fill(32, 32, FilterType::Lanczos3))?;
+    tokio::fs::write(format!("{dir}/favicon.ico"), ico_from_png(&fav))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn has_logo(state: &AppState) -> bool {
+    LOGO_TYPES.iter().any(|(_, ext)| std::path::Path::new(&logo_path(state, ext)).is_file())
+}
+
+const DEFAULT_192: &[u8] = include_bytes!("../../../frontend/public/icon-192.png");
+const DEFAULT_512: &[u8] = include_bytes!("../../../frontend/public/icon-512.png");
+const DEFAULT_APPLE: &[u8] = include_bytes!("../../../frontend/public/apple-touch-icon.png");
+const DEFAULT_MASKABLE: &[u8] = include_bytes!("../../../frontend/public/icon-maskable-512.png");
+
+fn img_resp(bytes: Vec<u8>, mime: &'static str) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+pub async fn icon(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let mime = if name.ends_with(".ico") { "image/x-icon" } else { "image/png" };
+    if !matches!(name.as_str(), "icon-192.png" | "icon-512.png" | "apple-touch-icon.png" | "icon-maskable-512.png" | "favicon.ico") {
+        return (axum::http::StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], "tidak ada").into_response();
+    }
+    if let Ok(bytes) = tokio::fs::read(format!("{}/{name}", icons_dir(&state))).await {
+        return img_resp(bytes, mime);
+    }
+    // logo lama (sebelum fitur ikon dinamis): buat ikon saat pertama diminta
+    if has_logo(&state) {
+        for (_, ext) in LOGO_TYPES {
+            if let Ok(data) = tokio::fs::read(logo_path(&state, ext)).await {
+                if render_icons(&state, &data).await.is_ok() {
+                    if let Ok(bytes) = tokio::fs::read(format!("{}/{name}", icons_dir(&state))).await {
+                        return img_resp(bytes, mime);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    let fallback: &[u8] = match name.as_str() {
+        "icon-512.png" => DEFAULT_512,
+        "apple-touch-icon.png" => DEFAULT_APPLE,
+        "icon-maskable-512.png" => DEFAULT_MASKABLE,
+        _ => DEFAULT_192,
+    };
+    img_resp(fallback.to_vec(), mime)
+}
+
+pub async fn favicon(State(state): State<AppState>) -> Response {
+    icon(State(state), Path("favicon.ico".into())).await
+}
+
+/// Manifest dinamis: ikon menunjuk ke ikon yang dibuat dari logo keluarga.
+pub async fn manifest(State(state): State<AppState>) -> Response {
+    let custom = has_logo(&state);
+    let icons = if custom {
+        json!([
+            { "src": "/api/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+            { "src": "/api/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+            { "src": "/api/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+        ])
+    } else {
+        json!([
+            { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+            { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+            { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+        ])
+    };
+    let body = json!({
+        "name": "Menage — Keuangan Keluarga",
+        "short_name": "Menage",
+        "description": "Pencatatan keuangan keluarga dengan ledger double-entry.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "display_override": ["standalone", "minimal-ui"],
+        "orientation": "portrait",
+        "background_color": "#0a1120",
+        "theme_color": "#0f766e",
+        "lang": "id",
+        "categories": ["finance", "productivity"],
+        "icons": icons,
+        "shortcuts": [
+            { "name": "Catat transaksi", "short_name": "Catat", "url": "/add/", "icons": [{ "src": if custom { "/api/icons/icon-192.png" } else { "/icon-192.png" }, "sizes": "192x192" }] },
+            { "name": "Laporan", "short_name": "Laporan", "url": "/reports/" }
+        ]
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/manifest+json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
 }

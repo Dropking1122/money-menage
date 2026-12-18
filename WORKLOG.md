@@ -395,3 +395,12 @@ Verifikasi (Chromium 390 & 1440):
 - `backend/src/api/push.rs` `test_push`: error kirim tidak lagi ditelan; `Err(e) => tracing::warn!("push: test send failed: {e:?}")` supaya penyebab (mis. 403 VAPID / 410) muncul di journal.
 - Catatan: Cloudflare mengubah header `/sw.js` menjadi `cache-control: max-age=14400` (origin `no-cache`), tetapi pengecekan update SW oleh browser melewati HTTP cache; cukup pastikan vhost tetap `no-cache`.
 - Verifikasi: build frontend+backend sukses, restart aktif; `https://app.revaldi.cv/sw.js` = `menage-v5`; Chromium: SW `activated`, `waiting:false`, cache hanya `menage-v5`. Catatan: tagihan belum-bayar berikutnya (Internet) jatuh tempo 2027-02-09 → pengingat otomatis H-5 baru jalan 2027-02-04; untuk uji pakai tombol "Kirim notifikasi uji" (kirim langsung).
+
+## 2026-12-18 (lanjutan 8) — favicon & ikon PWA mengikuti logo keluarga
+
+- Sebelumnya logo hanya dipakai di sidebar/login; favicon & ikon PWA tetap ikon "M" statis (`/icon-192.png` dll, manifest statis `manifest.webmanifest`).
+- Backend `family.rs`: tambah dep `image 0.25` (png/jpeg/webp). Saat `POST /family/logo`, `render_icons()` membuat `{uploads}/icons/`: `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` (180), `icon-maskable-512.png` (logo 400px di tengah kanvas #0f766e 512), `favicon.ico` (ICO PNG 32x32). Logo lama yang belum punya ikon dibuat otomatis saat endpoint pertama kali diminta. `DELETE /family/logo` menghapus `icons/`.
+- Route publik baru: `GET /api/icons/{name}` (fallback ke ikon bawaan `include_bytes!` bila belum ada logo), `GET /api/favicon.ico`, `GET /api/manifest.webmanifest` (manifest dinamis: ikon `/api/icons/*` bila logo ada, `no-store`). Nginx `/api/` sudah mem-proxy jadi tanpa ubah vhost.
+- Frontend: `layout.tsx` metadata manifest `/api/manifest.webmanifest`, icon `/api/icons/favicon.ico` + 192/512, apple `/api/icons/apple-touch-icon.png`. `Pwa.tsx` listener `logo-changed` membump `?v=timestamp` pada link icon & manifest. `sw.js` cache `menage-v6`, icon/badge notifikasi pakai `/api/icons/icon-192.png`.
+- Catatan Cloudflare: `/api/icons/*` di-cache 4 jam (`max-age=14400`) meski origin `no-cache`; bump `?v=` saat logo diganti melewati cache. Manifest `cf-cache-status: DYNAMIC` (`no-store`).
+- Verifikasi: upload ulang logo.jpg → 5 file ikon terbentuk (192x192, 512x512, 180x180, 512 RGBA, ICO 32x32); manifest berisi `/api/icons/*`; HTML head memuat link favicon/apple/manifest baru.

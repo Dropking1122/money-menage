@@ -21,10 +21,26 @@ export function Pwa() {
 
     const onUpdate = (e: Event) => setWaiting((e as CustomEvent).detail?.waiting ?? null);
     window.addEventListener("sw-update", onUpdate);
+
+    // logo diganti/dihapus: segarkan favicon, apple-touch-icon, dan manifest PWA
+    const onLogo = () => {
+      const v = Date.now();
+      document
+        .querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')
+        .forEach((l) => {
+          const href = l.getAttribute("href") || "";
+          if (href.startsWith("/api/icons/")) l.setAttribute("href", href.split("?")[0] + "?v=" + v);
+        });
+      document
+        .querySelector('link[rel="manifest"]')
+        ?.setAttribute("href", "/api/manifest.webmanifest?v=" + v);
+    };
+    window.addEventListener("logo-changed", onLogo);
     navigator.serviceWorker?.getRegistration().then((r) => r?.waiting && setWaiting(r.waiting)).catch(() => {});
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("sw-update", onUpdate);
+      window.removeEventListener("logo-changed", onLogo);
     };
   }, []);
 

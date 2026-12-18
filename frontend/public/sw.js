@@ -1,10 +1,10 @@
-const CACHE = "menage-v5";
+const CACHE = "menage-v6";
 const SHELL = [
   "/",
   "/offline.html",
   "/manifest.webmanifest",
   "/icon.svg",
-  "/icon-192.png",
+  "/api/icons/icon-192.png",
   "/icon-512.png",
   "/icon-maskable-512.png",
 ];
@@ -69,8 +69,8 @@ self.addEventListener("push", (e) => {
   e.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      icon: "/api/icons/icon-192.png",
+      badge: "/api/icons/icon-192.png",
       tag: data.tag || undefined,
       renotify: true,
       data: { url: data.url || "/" },

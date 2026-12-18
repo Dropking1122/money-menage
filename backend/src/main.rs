@@ -90,6 +90,9 @@ pub async fn run() {
                 .layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route("/logo", get(api::family::logo))
+        .route("/icons/{name}", get(api::family::icon))
+        .route("/favicon.ico", get(api::family::favicon))
+        .route("/manifest.webmanifest", get(api::family::manifest))
         .route("/activity", get(api::family::activity))
         .route("/members", get(api::members::list).post(api::members::create))
         .route(

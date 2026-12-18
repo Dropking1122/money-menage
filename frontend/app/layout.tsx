@@ -4,15 +4,16 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Menage — Keuangan Keluarga",
   description: "Pencatatan keuangan keluarga dengan ledger double-entry.",
-  manifest: "/manifest.webmanifest",
+  manifest: "/api/manifest.webmanifest",
   applicationName: "Menage",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Menage" },
   icons: {
     icon: [
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/api/icons/favicon.ico", sizes: "any" },
+      { url: "/api/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/api/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: "/apple-touch-icon.png",
+    apple: "/api/icons/apple-touch-icon.png",
   },
 };
 
