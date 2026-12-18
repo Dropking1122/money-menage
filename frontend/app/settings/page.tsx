@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
 import { AddButton, Confirm, Modal } from "@/components/Modal";
 import { api } from "@/lib/api";
+import { ACCENTS, applyAccent, readAccent } from "@/lib/accent";
 
 type Family = { id: string; name: string; currency: string; timezone: string };
 type Category = { id: string; name: string; kind: string };
@@ -31,10 +32,20 @@ export default function SettingsPage() {
   const [pushState, setPushState] = useState<"loading" | "unsupported" | "off" | "denied" | "on">("loading");
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState("");
+  const [accent, setAccent] = useState<string | null>(null);
 
   useEffect(() => {
     if (family) setFam({ name: family.name, currency: family.currency, timezone: family.timezone });
   }, [family]);
+
+  useEffect(() => {
+    setAccent(readAccent());
+  }, []);
+
+  const pickAccent = (hex: string | null) => {
+    setAccent(hex);
+    applyAccent(hex);
+  };
 
   useEffect(() => {
     (async () => {
@@ -260,6 +271,31 @@ export default function SettingsPage() {
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} hidden />
             </label>
             <button type="button" className="ghost small" onClick={resetLogo}>Hapus logo</button>
+          </div>
+        </div>
+
+        <div className="card">
+          <h2>Warna tema</h2>
+          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+            Warna aksen untuk tombol, menu aktif, grafik, dan kartu utama. Berlaku di mode terang maupun gelap untuk perangkat ini.
+          </p>
+          <div className="swatches">
+            {ACCENTS.map((a) => (
+              <button
+                key={a.hex}
+                type="button"
+                className={"swatch" + (accent && accent.toLowerCase() === a.hex ? " on" : "")}
+                style={{ background: a.hex }}
+                title={a.name}
+                aria-label={"Warna " + a.name}
+                onClick={() => pickAccent(a.hex)}
+              />
+            ))}
+            <label className="accent-custom">
+              <input type="color" value={accent || "#0f766e"} onChange={(e) => pickAccent(e.target.value)} aria-label="Warna khusus" />
+              Kustom
+            </label>
+            <button type="button" className="ghost small" onClick={() => pickAccent(null)} disabled={!accent}>Bawaan</button>
           </div>
         </div>
 

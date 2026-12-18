@@ -27,7 +27,7 @@ export const viewport: Viewport = {
 };
 
 // tema dipasang sebelum paint supaya tidak berkedip
-const boot = `(function(){try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}catch(e){}})();`;
+const boot = `(function(){try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;var a=localStorage.getItem('accent');if(/^#[0-9a-fA-F]{6}$/.test(a||'')){var e=document.documentElement;e.dataset.accent='1';e.style.setProperty('--accent',a);var c=[1,3,5].map(function(i){return parseInt(a.slice(i,i+2),16)/255}).map(function(x){return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)});var L=0.2126*c[0]+0.7152*c[1]+0.0722*c[2];e.style.setProperty('--accent-ink',L>0.62?'#101828':'#ffffff');}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
