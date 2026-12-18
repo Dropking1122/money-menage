@@ -314,3 +314,23 @@ Verifikasi:
 - `/transactions/?member=<REVD>` → select Anggota terpilih REVD, 1 baris (transaksi REVD). `/wallets/` chips: Semua / Bersama / Uji Anggota / REVD; pilih REVD → 1 dompet, "Saldo Rp 1.618.000"; pilih Bersama → 2 dompet bersama.
 - Laporan: pilih Anggota REVD → Pemasukan Rp 0, Pengeluaran Rp 382.000, Total aset Rp 1.618.000, chip "Filter (1)".
 - Desktop 1440: slider 3 slide lebar 1112, dot sama. `pnpm build` exit 0 (16 rute), `cargo build --release` exit 0, service aktif.
+
+## 2026-12-18 (lanjutan 3) — slider dashboard disempurnakan: tinggi kartu sama, detail ikut berganti, animasi, dot
+
+Permintaan: kartu keluarga & tetangganya beda ukuran; detail di bawah harus ikut berganti sesuai kartu yang aktif; beri efek slide; dot di bawah kartu; posisi terlalu mepet.
+
+Perubahan backend (`src/api/reports.rs`):
+- `overview()` — `recent_transactions` kini mengikuti filter `member_id`/`wallet_id`; `goals` hanya milik anggota terpilih (bila filter anggota). Daftar tagihan tetap keluarga.
+- `charts()` — `wallets()` dan `savings()` menerima `Query` dan memfilter `w.id`/`w.owner_member_id`/`g.owner_member_id`; `expenses`/`cash_flow` sudah memfilter anggota.
+
+Perubahan frontend (`app/page.tsx`):
+- Slide aktif (`slide`) menentukan `active`; begitu bukan slide keluarga, permintaan `/reports/overview`, `/reports/charts` menyertakan `member_id=<anggota>` sehingga kartu Uang masuk / Uang keluar / Sisa uang, grafik, "Keluar untuk apa", Tabungan, Catatan terakhir semuanya data pribadinya. Judul halaman jadi "Ringkasan · {nama}".
+- Efek slide: tiap kartu `.hero` punya kelas `active` (skala 1, opacity 1) dan non-aktif (skala .94, opacity .55) dengan transisi `transform .38s cubic-bezier(.22,1,.36,1)`. Panel di bawah slider dibungkus `.panel-anim` ber-`key` slide → animasi `panelIn` (fade + naik 10px) setiap pindah slide.
+- Navigasi: bulatan `.slide-dot` (aktif memanjang 24px jadi pill) + label nama di bawahnya (`.slider-nav`), jarak 12px dari kartu, sebelumnya tombol nama memakai kelas `.dot` yang bentrok dengan `.dot` legenda grafik → diganti `.slide-dot`.
+- Jarak: antar kartu `padding-right:10px` pada slide (terlihat ~21px karena efek skala), margin slider 2px, nav 12px, `.panel-anim` anak grid/card 14px.
+- Kartu sama tinggi: `.hero-slider{align-items:stretch}`, `.hero-slide{display:flex}`, `.hero{height:auto; display:flex; flex-direction:column}`, `.hero .hero-foot{margin-top:auto}`, `.hero.person .person-detail{margin-top:auto}`.
+
+Verifikasi (Chromium 390 & 1440):
+- offsetHeight tiga kartu: 310/310/310 (mobile), 317/317/317 (desktop); lebar slide 352/362+10 padding; jarak antar kartu 21px; `navTop - sliderBottom = 12px`.
+- 3 `.slide-dot`; `.legend .dot` tetap 9×9; klik dot ke-2 → label "REVD", judul "Ringkasan · REVD", statistik Rp 0 / Rp 382.000 / −Rp 382.000, tagihan berjudul "(keluarga)", grafik & catatan terakhir hanya REVD; geser manual ke slide 3 → dot ke-3 aktif, label "Uji Anggota", statistik nol.
+- `documentElement.scrollWidth` = 390 (mobile), 1425 (desktop). `cargo build --release` + `pnpm build` exit 0, service aktif.

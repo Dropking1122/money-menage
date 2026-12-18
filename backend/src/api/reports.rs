@@ -211,7 +211,9 @@ pub async fn income(
 pub async fn wallets(
     State(state): State<AppState>,
     user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
+    let f = Filter::new(&q);
     let rows: Vec<(Uuid, String, String, Option<String>, Decimal, Decimal, Decimal)> = sqlx::query_as(
         "select w.id, w.name, w.type, m.name,
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
@@ -223,9 +225,12 @@ pub async fn wallets(
             - coalesce((select sum(ga.amount) from goal_allocations ga
                 where ga.wallet_id = w.id and ga.status = 'active'), 0)
          from wallets w left join family_members m on m.id = w.owner_member_id
-         where w.family_id = $1 and w.is_active order by w.name",
+         where w.family_id = $1 and w.is_active
+           and ($2::uuid is null or w.id = $2)
+           and ($3::uuid is null or w.owner_member_id = $3)
+         order by w.name",
     )
-    .bind(user.family_id)
+    .bind(user.family_id).bind(f.wallet).bind(f.member)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(rows.into_iter().map(|(id, name, t, owner, bal, alloc, free)| json!({
@@ -285,15 +290,21 @@ pub async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> Ap
 }
 
 /// Progres tiap target tabungan beserta sisa yang harus dikumpulkan.
-pub async fn savings(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<Value>>> {
+pub async fn savings(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> AppResult<Json<Vec<Value>>> {
+    let f = Filter::new(&q);
     let rows: Vec<(Uuid, String, String, Decimal, Option<NaiveDate>, Decimal)> = sqlx::query_as(
         "select g.id, g.name, g.status, g.target_amount, g.target_date,
             coalesce((select sum(a.amount) from goal_allocations a
                       where a.goal_id = g.id and a.status = 'active'), 0)
          from savings_goals g where g.family_id = $1
+           and ($2::uuid is null or g.owner_member_id = $2)
          order by g.status, g.created_at desc",
     )
-    .bind(user.family_id)
+    .bind(user.family_id).bind(f.member)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(rows.into_iter().map(|(id, name, status, target, due, allocated)| {
@@ -401,13 +412,17 @@ pub async fn overview(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Value>> {
+    let f = Filter::new(&q);
     let summary = summary(State(state.clone()), user.clone(), Query(q)).await?.0;
     let recent: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, Option<String>, Option<String>, String)>(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, t.description, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
-         where t.family_id = $1 order by t.transaction_date desc, t.created_at desc limit 8",
+         where t.family_id = $1
+           and ($2::uuid is null or t.member_id = $2)
+           and ($3::uuid is null or t.wallet_id = $3)
+         order by t.transaction_date desc, t.created_at desc limit 8",
     )
-    .bind(user.family_id)
+    .bind(user.family_id).bind(f.member).bind(f.wallet)
     .fetch_all(&state.pool)
     .await?
     .into_iter()
@@ -426,9 +441,11 @@ pub async fn overview(
     let goals: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, Decimal)>(
         "select g.id, g.name, g.target_amount,
             coalesce((select sum(a.amount) from goal_allocations a where a.goal_id = g.id and a.status = 'active'), 0)
-         from savings_goals g where g.family_id = $1 and g.status = 'active' order by g.created_at desc limit 5",
+         from savings_goals g where g.family_id = $1 and g.status = 'active'
+           and ($2::uuid is null or g.owner_member_id = $2)
+         order by g.created_at desc limit 5",
     )
-    .bind(user.family_id)
+    .bind(user.family_id).bind(f.member)
     .fetch_all(&state.pool)
     .await?
     .into_iter()
@@ -449,8 +466,8 @@ pub async fn charts(
 ) -> AppResult<Json<Value>> {
     let flow = cash_flow(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
     let expense = expenses(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
-    let wallet_rows = wallets(State(state.clone()), user.clone()).await?.0;
-    let saving_rows = savings(State(state), user.clone()).await?.0;
+    let wallet_rows = wallets(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
+    let saving_rows = savings(State(state.clone()), user.clone(), Query(q.clone())).await?.0;
     Ok(Json(json!({
         "cash_flow": flow,
         "expenses_by_category": expense,
