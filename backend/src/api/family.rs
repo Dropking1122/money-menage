@@ -46,12 +46,26 @@ pub async fn update(
     user: AuthUser,
     Json(input): Json<FamilyInput>,
 ) -> AppResult<Json<Family>> {
+    let name = match input.name.as_deref().map(str::trim) {
+        Some("") => return Err(AppError::BadRequest("name required".into())),
+        other => other,
+    };
+    if let Some(c) = input.currency.as_deref() {
+        if c.len() != 3 || !c.chars().all(|ch| ch.is_ascii_uppercase()) {
+            return Err(AppError::BadRequest("currency must be a 3-letter ISO code".into()));
+        }
+    }
+    if let Some(tz) = input.timezone.as_deref() {
+        if tz.parse::<chrono_tz::Tz>().is_err() {
+            return Err(AppError::BadRequest("invalid timezone".into()));
+        }
+    }
     sqlx::query(
         "update families set name = coalesce($1, name), currency = coalesce($2, currency),
             timezone = coalesce($3, timezone), settings = coalesce($4, settings), updated_at = now()
          where id = $5",
     )
-    .bind(input.name)
+    .bind(name)
     .bind(input.currency)
     .bind(input.timezone)
     .bind(input.settings)
@@ -75,6 +89,16 @@ pub async fn update_settings(
     user: AuthUser,
     Json(data): Json<Value>,
 ) -> AppResult<Json<Value>> {
+    if let Some(c) = data.get("currency").and_then(|v| v.as_str()) {
+        if c.len() != 3 || !c.chars().all(|ch| ch.is_ascii_uppercase()) {
+            return Err(AppError::BadRequest("currency must be a 3-letter ISO code".into()));
+        }
+    }
+    if let Some(tz) = data.get("timezone").and_then(|v| v.as_str()) {
+        if tz.parse::<chrono_tz::Tz>().is_err() {
+            return Err(AppError::BadRequest("invalid timezone".into()));
+        }
+    }
     sqlx::query(
         "insert into settings (family_id, data, updated_at) values ($1,$2,now())
          on conflict (family_id) do update set data = $2, updated_at = now()",

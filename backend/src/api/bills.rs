@@ -71,7 +71,7 @@ async fn check_refs(
     category_id: Option<Uuid>,
 ) -> AppResult<()> {
     if let Some(wid) = wallet_id {
-        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2 and is_active)")
             .bind(wid).bind(family_id).fetch_one(pool).await?;
         if !ok {
             return Err(AppError::BadRequest("wallet not found".into()));
@@ -216,7 +216,7 @@ pub async fn pay(
     if bill.status == "paid" {
         return Err(AppError::Conflict("bill already paid".into()));
     }
-    let wallet_ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+    let wallet_ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2 and is_active)")
         .bind(input.wallet_id)
         .bind(user.family_id)
         .fetch_one(&mut *tx)

@@ -260,16 +260,20 @@ pub async fn get(State(state): State<AppState>, user: AuthUser, Path(id): Path<U
 }
 
 pub async fn download(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Response> {
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "select status, file_path from backup_records where id = $1 and family_id = $2",
+    let row: Option<(String, Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "select status, file_path, expires_at from backup_records where id = $1 and family_id = $2",
     )
     .bind(id)
     .bind(user.family_id)
     .fetch_optional(&state.pool)
     .await?;
-    let (status, path) = row.ok_or_else(|| AppError::NotFound("backup not found".into()))?;
+    let (status, path, expires_at) =
+        row.ok_or_else(|| AppError::NotFound("backup not found".into()))?;
     if status != "completed" {
         return Err(AppError::Conflict(format!("backup is {status}")));
+    }
+    if expires_at.is_some_and(|e| e < Utc::now()) {
+        return Err(AppError::NotFound("backup file expired or missing".into()));
     }
     let path = path.ok_or_else(|| AppError::NotFound("file missing".into()))?;
     let bytes = tokio::fs::read(&path)
@@ -466,6 +470,19 @@ pub async fn restore(
     .await?;
     if bad > 0 {
         return Err(AppError::Conflict("backup references data outside this family".into()));
+    }
+    // Ledger hasil restore harus seimbang per transaksi.
+    let unbalanced: i64 = sqlx::query_scalar(
+        "select count(*) from (
+             select transaction_id from ledger_entries where family_id = $1
+             group by transaction_id having sum(debit) <> sum(credit)
+         ) x",
+    )
+    .bind(user.family_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if unbalanced > 0 {
+        return Err(AppError::Conflict("backup ledger is unbalanced".into()));
     }
 
     tx.commit().await?;

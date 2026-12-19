@@ -162,20 +162,20 @@ export default function WalletsPage() {
       <form onSubmit={submit}>
         <div className="form">
           <div>
-            <label>Nama</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <label htmlFor="nama-1">Nama</label>
+            <input id="nama-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           </div>
           <div>
-            <label>Jenis</label>
-            <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+            <label htmlFor="jenis-2">Jenis</label>
+            <select id="jenis-2" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
               <option value="shared">Bersama</option>
               <option value="personal">Pribadi</option>
             </select>
           </div>
           {form.type === "personal" ? (
             <div>
-              <label>Pemilik</label>
-              <select value={form.owner_member_id} onChange={(e) => setForm({ ...form, owner_member_id: e.target.value })} required>
+              <label htmlFor="pemilik-3">Pemilik</label>
+              <select id="pemilik-3" value={form.owner_member_id} onChange={(e) => setForm({ ...form, owner_member_id: e.target.value })} required>
                 <option value="">— pilih anggota —</option>
                 {(members ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -183,13 +183,13 @@ export default function WalletsPage() {
           ) : null}
           {editId ? null : (
             <div>
-              <label>Saldo awal (opsional)</label>
-              <input inputMode="decimal" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} placeholder="0" />
+              <label htmlFor="saldo-awal-opsional-4">Saldo awal (opsional)</label>
+              <input id="saldo-awal-opsional-4" inputMode="decimal" value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: e.target.value })} placeholder="0" />
             </div>
           )}
           <div>
-            <label>Catatan</label>
-            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="catatan-5">Catatan</label>
+            <input id="catatan-5" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>

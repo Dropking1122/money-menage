@@ -16,7 +16,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/www/menage-money/data /var/www/menage-money/backend
+ReadWritePaths=/var/www/menage-money/data
 
 [Install]
 WantedBy=multi-user.target

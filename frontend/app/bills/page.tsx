@@ -213,41 +213,41 @@ export default function BillsPage() {
         <form onSubmit={submit}>
           <div className="form">
             <div>
-              <label>Nama</label>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+              <label htmlFor="nama-1">Nama</label>
+              <input id="nama-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             </div>
             <div>
-              <label>Jumlah</label>
-              <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" required />
+              <label htmlFor="jumlah-2">Jumlah</label>
+              <input id="jumlah-2" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" required />
             </div>
             <div>
-              <label>Jatuh tempo</label>
-              <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} required />
+              <label htmlFor="jatuh-tempo-3">Jatuh tempo</label>
+              <input id="jatuh-tempo-3" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} required />
             </div>
             <div>
-              <label>Dompet</label>
-              <select value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })}>
+              <label htmlFor="dompet-4">Dompet</label>
+              <select id="dompet-4" value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })}>
                 <option value="">— default —</option>
                 {(wallets ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
             <div>
-              <label>Kategori</label>
-              <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
+              <label htmlFor="kategori-5">Kategori</label>
+              <select id="kategori-5" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
                 <option value="">— tanpa kategori —</option>
                 {(categories ?? []).filter((c) => c.kind === "expense").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             <div>
-              <label>Jenis pembayaran</label>
-              <select value={form.repeat_kind} onChange={(e) => setForm({ ...form, repeat_kind: e.target.value })}>
+              <label htmlFor="jenis-pembayaran-6">Jenis pembayaran</label>
+              <select id="jenis-pembayaran-6" value={form.repeat_kind} onChange={(e) => setForm({ ...form, repeat_kind: e.target.value })}>
                 <option value="monthly">Tiap bulan (otomatis dibuat lagi)</option>
                 <option value="once">Sekali bayar</option>
               </select>
             </div>
             <div>
-              <label>Catatan</label>
-              <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <label htmlFor="catatan-7">Catatan</label>
+              <input id="catatan-7" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </div>
             {form.repeat_kind === "monthly" ? (
               <div className="wide permission-note">
@@ -279,15 +279,15 @@ export default function BillsPage() {
             </div>
             <div className="form" style={{ marginTop: 12 }}>
               <div>
-                <label>Bayar dari dompet</label>
-                <select value={payForm.wallet_id} onChange={(e) => setPayForm({ ...payForm, wallet_id: e.target.value })}>
+                <label htmlFor="bayar-dari-dompet-8">Bayar dari dompet</label>
+                <select id="bayar-dari-dompet-8" value={payForm.wallet_id} onChange={(e) => setPayForm({ ...payForm, wallet_id: e.target.value })}>
                   <option value="">— pilih dompet —</option>
                   {(wallets ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               <div>
-                <label>Tanggal bayar</label>
-                <input type="date" value={payForm.paid_date} onChange={(e) => setPayForm({ ...payForm, paid_date: e.target.value })} />
+                <label htmlFor="tanggal-bayar-9">Tanggal bayar</label>
+                <input id="tanggal-bayar-9" type="date" value={payForm.paid_date} onChange={(e) => setPayForm({ ...payForm, paid_date: e.target.value })} />
               </div>
               {payTarget.repeat_kind === "monthly" ? (
                 <div className="wide permission-note">

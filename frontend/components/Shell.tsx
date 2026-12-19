@@ -90,6 +90,8 @@ export function Shell({
   }, []);
 
   useEffect(() => {
+    // Perpanjang sesi di latar; abaikan bila gagal (mis. belum login).
+    api("/auth/refresh", { method: "POST" }).catch(() => {});
     api<{ user: { email: string }; family?: { currency?: string } }>("/auth/me")
       .then((d) => {
         setEmail(d.user.email);

@@ -76,9 +76,9 @@ async fn tx_table(pool: &sqlx::PgPool, family_id: Uuid, f: &Filters, title: &str
         .await?;
 
     let mut table = Table::new(title, &["Tanggal", "Jenis", "Dompet", "Kategori", "Anggota", "Keterangan", "Nominal", "Status"]);
-    let mut total = 0f64;
+    let mut total = Decimal::ZERO;
     for r in rows {
-        total += r.6.to_string().parse::<f64>().unwrap_or(0.0);
+        total += r.6;
         table.push(vec![
             Cell::Text(r.0.to_string()),
             Cell::Text(r.1),
@@ -86,7 +86,7 @@ async fn tx_table(pool: &sqlx::PgPool, family_id: Uuid, f: &Filters, title: &str
             Cell::Text(r.3.unwrap_or_default()),
             Cell::Text(r.4.unwrap_or_default()),
             Cell::Text(r.5.unwrap_or_default()),
-            Cell::Num(r.6.to_string().parse().unwrap_or(0.0)),
+            Cell::Num(r.6),
             Cell::Text(r.7),
         ]);
     }
@@ -107,19 +107,20 @@ async fn wallets_table(pool: &sqlx::PgPool, family_id: Uuid) -> AppResult<Table>
     .fetch_all(pool)
     .await?;
     let mut table = Table::new("Wallets", &["Dompet", "Tipe", "Pemilik", "Saldo", "Dialokasikan", "Saldo Bebas"]);
-    let mut total = 0f64;
+    let mut total = Decimal::ZERO;
     for r in rows {
-        total += r.3.to_string().parse::<f64>().unwrap_or(0.0);
+        let free = r.3 - r.4;
+        total += free;
         table.push(vec![
             Cell::Text(r.0),
             Cell::Text(r.1),
             Cell::Text(r.2.unwrap_or_else(|| "-".into())),
-            Cell::Num(r.3.to_string().parse().unwrap_or(0.0)),
-            Cell::Num(r.4.to_string().parse().unwrap_or(0.0)),
-            Cell::Num(r.5.to_string().parse().unwrap_or(0.0)),
+            Cell::Num(r.3),
+            Cell::Num(r.4),
+            Cell::Num(free),
         ]);
     }
-    table.total = Some(("Total aset".into(), total));
+    table.total = Some(("Total saldo bebas".into(), total));
     Ok(table)
 }
 
@@ -156,8 +157,8 @@ async fn goals_table(pool: &sqlx::PgPool, family_id: Uuid) -> AppResult<Table> {
     for r in rows {
         table.push(vec![
             Cell::Text(r.0),
-            Cell::Num(r.1.to_string().parse().unwrap_or(0.0)),
-            Cell::Num(r.2.to_string().parse().unwrap_or(0.0)),
+            Cell::Num(r.1),
+            Cell::Num(r.2),
             Cell::Text(r.3.map(|d| d.to_string()).unwrap_or_default()),
             Cell::Text(r.4),
         ]);
@@ -180,7 +181,7 @@ async fn allocations_table(pool: &sqlx::PgPool, family_id: Uuid, goal_id: Option
         table.push(vec![
             Cell::Text(r.0),
             Cell::Text(r.1),
-            Cell::Num(r.2.to_string().parse().unwrap_or(0.0)),
+            Cell::Num(r.2),
             Cell::Text(r.3),
             Cell::Text(r.4.format("%Y-%m-%d %H:%M").to_string()),
         ]);
@@ -189,35 +190,53 @@ async fn allocations_table(pool: &sqlx::PgPool, family_id: Uuid, goal_id: Option
 }
 
 async fn summary_table(pool: &sqlx::PgPool, family_id: Uuid, f: &Filters) -> AppResult<Table> {
-    let income: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from transactions where family_id = $1 and status = 'posted'
-           and transaction_type = 'income' and ($2::date is null or transaction_date >= $2)
-           and ($3::date is null or transaction_date <= $3)",
-    )
-    .bind(family_id).bind(f.start).bind(f.end).fetch_one(pool).await?;
-    let expense: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from transactions where family_id = $1 and status = 'posted'
-           and transaction_type = 'expense' and ($2::date is null or transaction_date >= $2)
-           and ($3::date is null or transaction_date <= $3)",
-    )
-    .bind(family_id).bind(f.start).bind(f.end).fetch_one(pool).await?;
+    // Definisi sama dengan reports::summary: transaksi posted/reversed, baris reversal mengurangi jenis aslinya.
+    let mut income = Decimal::ZERO;
+    let mut expense = Decimal::ZERO;
+    for kind in ["income", "expense"] {
+        let v: Decimal = sqlx::query_scalar(
+            "select coalesce(sum(case
+                 when t.transaction_type = $2 then t.amount
+                 when t.transaction_type = 'reversal' and o.transaction_type = $2 then -t.amount
+                 else 0 end), 0)
+             from transactions t
+             left join transactions o on o.id = t.reversal_of
+             left join wallets w on w.id = t.wallet_id
+             where t.family_id = $1 and t.status in ('posted','reversed')
+               and t.transaction_type in ($2, 'reversal')
+               and ($3::date is null or t.transaction_date >= $3)
+               and ($4::date is null or t.transaction_date <= $4)
+               and ($5::uuid is null or t.wallet_id = $5)
+               and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
+               and ($7::uuid is null or t.category_id = $7)",
+        )
+        .bind(family_id)
+        .bind(kind)
+        .bind(f.start)
+        .bind(f.end)
+        .bind(f.wallet_id)
+        .bind(f.member_id)
+        .bind(f.category_id)
+        .fetch_one(pool)
+        .await?;
+        if kind == "income" { income = v } else { expense = v }
+    }
     let assets: Decimal = sqlx::query_scalar(
         "select coalesce(sum(e.debit - e.credit),0) from ledger_entries e
          join ledger_accounts a on a.id = e.account_id join wallets w on w.id = a.wallet_id where w.family_id = $1",
     )
     .bind(family_id).fetch_one(pool).await?;
     let mut table = Table::new("Summary", &["Metrik", "Nilai"]);
-    let parse = |d: Decimal| d.to_string().parse::<f64>().unwrap_or(0.0);
     let period = format!(
         "{} s/d {}",
         f.start.map(|d| d.to_string()).unwrap_or_else(|| "awal".into()),
         f.end.map(|d| d.to_string()).unwrap_or_else(|| "sekarang".into())
     );
     table.push(vec![Cell::Text("Periode".into()), Cell::Text(period)]);
-    table.push(vec![Cell::Text("Pemasukan".into()), Cell::Num(parse(income))]);
-    table.push(vec![Cell::Text("Pengeluaran".into()), Cell::Num(parse(expense))]);
-    table.push(vec![Cell::Text("Selisih".into()), Cell::Num(parse(income - expense))]);
-    table.push(vec![Cell::Text("Total Aset".into()), Cell::Num(parse(assets))]);
+    table.push(vec![Cell::Text("Pemasukan".into()), Cell::Num(income)]);
+    table.push(vec![Cell::Text("Pengeluaran".into()), Cell::Num(expense)]);
+    table.push(vec![Cell::Text("Selisih".into()), Cell::Num(income - expense)]);
+    table.push(vec![Cell::Text("Total Aset".into()), Cell::Num(assets)]);
     Ok(table)
 }
 
@@ -359,15 +378,19 @@ pub async fn get(State(state): State<AppState>, user: AuthUser, Path(id): Path<U
 }
 
 pub async fn download(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Response> {
-    let row: Option<(String, Option<String>, String)> =
-        sqlx::query_as("select status, file_path, format from export_jobs where id = $1 and family_id = $2")
+    let row: Option<(String, Option<String>, String, Option<DateTime<Utc>>)> =
+        sqlx::query_as("select status, file_path, format, expires_at from export_jobs where id = $1 and family_id = $2")
             .bind(id)
             .bind(user.family_id)
             .fetch_optional(&state.pool)
             .await?;
-    let (status, path, format) = row.ok_or_else(|| AppError::NotFound("export not found".into()))?;
+    let (status, path, format, expires_at) =
+        row.ok_or_else(|| AppError::NotFound("export not found".into()))?;
     if status != "completed" {
         return Err(AppError::Conflict(format!("export is {status}")));
+    }
+    if expires_at.is_some_and(|e| e < Utc::now()) {
+        return Err(AppError::NotFound("export file expired or missing".into()));
     }
     let path = path.ok_or_else(|| AppError::NotFound("file missing".into()))?;
     let bytes = tokio::fs::read(&path)

@@ -188,7 +188,12 @@ pub async fn login(
         .unwrap_or("local")
         .to_string();
     if rate_limited(&state, &format!("{}:{}", ip, input.email.trim().to_lowercase()), 10) {
-        return Ok((StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":"too many attempts"}))).into_response());
+        return Ok((
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, "60")],
+            Json(json!({"error":"too many attempts"})),
+        )
+            .into_response());
     }
     if input.email.trim().is_empty() || input.password.is_empty() {
         return Err(AppError::BadRequest("email and password required".into()));
@@ -237,8 +242,20 @@ pub async fn logout(State(state): State<AppState>, user: AuthUser, jar: CookieJa
         .execute(&state.pool)
         .await
         .ok();
-    let clear_sid = Cookie::build(("sid", "")).path("/").max_age(time::Duration::seconds(0)).build();
-    let clear_csrf = Cookie::build(("csrf", "")).path("/").max_age(time::Duration::seconds(0)).build();
+    let clear_sid = Cookie::build(("sid", ""))
+        .path("/")
+        .http_only(true)
+        .secure(state.cfg.secure_cookies)
+        .same_site(SameSite::Strict)
+        .max_age(time::Duration::seconds(0))
+        .build();
+    let clear_csrf = Cookie::build(("csrf", ""))
+        .path("/")
+        .http_only(false)
+        .secure(state.cfg.secure_cookies)
+        .same_site(SameSite::Strict)
+        .max_age(time::Duration::seconds(0))
+        .build();
     Ok((jar.add(clear_sid).add(clear_csrf), Json(json!({"ok": true}))).into_response())
 }
 
@@ -296,7 +313,7 @@ pub async fn change_password(
         .bind(user.session_id)
         .execute(&state.pool)
         .await?;
-    let _ = header::SET_COOKIE; // keep import used if cookies change
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "password.change", "user", Some(user.user_id), json!({})).await;
     Ok(Json(json!({"ok": true})))
 }
 

@@ -211,8 +211,8 @@ export default function TransactionsPage() {
       <form onSubmit={submit}>
         <div className="form">
           <div>
-            <label>Jenis</label>
-            <select value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value, category_id: "" })}>
+            <label htmlFor="jenis-1">Jenis</label>
+            <select id="jenis-1" value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value, category_id: "" })}>
               <option value="expense">Pengeluaran</option>
               <option value="income">Pemasukan</option>
               <option value="transfer">Transfer</option>
@@ -220,16 +220,16 @@ export default function TransactionsPage() {
             </select>
           </div>
           <div>
-            <label>Jumlah (IDR)</label>
-            <input inputMode="decimal" value={form.amount} onChange={set("amount")} placeholder="15000" required />
+            <label htmlFor="jumlah-idr-2">Jumlah (IDR)</label>
+            <input id="jumlah-idr-2" inputMode="decimal" value={form.amount} onChange={set("amount")} placeholder="15000" required />
           </div>
           <div>
-            <label>Tanggal</label>
-            <input type="date" value={form.transaction_date} onChange={set("transaction_date")} required />
+            <label htmlFor="tanggal-3">Tanggal</label>
+            <input id="tanggal-3" type="date" value={form.transaction_date} onChange={set("transaction_date")} required />
           </div>
           <div>
-            <label>Dompet</label>
-            <select
+            <label htmlFor="dompet-4">Dompet</label>
+            <select id="dompet-4"
               value={form.wallet_id}
               onChange={(e) => {
                 const w = (wallets ?? []).find((x) => x.id === e.target.value);
@@ -245,8 +245,8 @@ export default function TransactionsPage() {
           </div>
           {form.transaction_type === "transfer" ? (
             <div>
-              <label>Dompet tujuan</label>
-              <select value={form.transfer_wallet_id} onChange={set("transfer_wallet_id")} required>
+              <label htmlFor="dompet-tujuan-5">Dompet tujuan</label>
+              <select id="dompet-tujuan-5" value={form.transfer_wallet_id} onChange={set("transfer_wallet_id")} required>
                 <option value="">— pilih —</option>
                 {(wallets ?? []).map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
@@ -255,8 +255,8 @@ export default function TransactionsPage() {
             </div>
           ) : (
             <div>
-              <label>Kategori</label>
-              <select value={form.category_id} onChange={set("category_id")}>
+              <label htmlFor="kategori-6">Kategori</label>
+              <select id="kategori-6" value={form.category_id} onChange={set("category_id")}>
                 <option value="">— tanpa kategori —</option>
                 {cats.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
@@ -265,8 +265,8 @@ export default function TransactionsPage() {
             </div>
           )}
           <div>
-            <label>Anggota</label>
-            <select value={form.member_id} onChange={set("member_id")}>
+            <label htmlFor="anggota-7">Anggota</label>
+            <select id="anggota-7" value={form.member_id} onChange={set("member_id")}>
               <option value="">— umum —</option>
               {(members ?? []).map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>
@@ -274,8 +274,8 @@ export default function TransactionsPage() {
             </select>
           </div>
           <div className="wide">
-            <label>Keterangan</label>
-            <input value={form.description} onChange={set("description")} placeholder="Belanja mingguan" />
+            <label htmlFor="keterangan-8">Keterangan</label>
+            <input id="keterangan-8" value={form.description} onChange={set("description")} placeholder="Belanja mingguan" />
           </div>
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>

@@ -1,15 +1,18 @@
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+
 use crate::error::{AppError, AppResult};
 
 pub enum Cell {
     Text(String),
-    Num(f64),
+    Num(Decimal),
 }
 
 pub struct Table {
     pub title: String,
     pub headers: Vec<String>,
     pub rows: Vec<Vec<Cell>>,
-    pub total: Option<(String, f64)>,
+    pub total: Option<(String, Decimal)>,
 }
 
 impl Table {
@@ -89,7 +92,7 @@ pub fn write_xlsx(path: &str, tables: &[Table]) -> AppResult<()> {
                     }
                     Cell::Num(n) => {
                         sheet
-                            .write_number_with_format((r + 1) as u32, c as u16, *n, &money_fmt)
+                            .write_number_with_format((r + 1) as u32, c as u16, n.to_f64().unwrap_or(0.0), &money_fmt)
                             .map_err(|e| AppError::Internal(e.to_string()))?;
                     }
                 }
@@ -107,7 +110,7 @@ pub fn write_xlsx(path: &str, tables: &[Table]) -> AppResult<()> {
                 .write_string_with_format(r, 0, label, &header_fmt)
                 .map_err(|e| AppError::Internal(e.to_string()))?;
             sheet
-                .write_number_with_format(r, 1, *value, &money_fmt)
+                .write_number_with_format(r, 1, value.to_f64().unwrap_or(0.0), &money_fmt)
                 .map_err(|e| AppError::Internal(e.to_string()))?;
         }
     }

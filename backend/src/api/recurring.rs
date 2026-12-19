@@ -74,7 +74,7 @@ async fn validate(pool: &sqlx::PgPool, family_id: Uuid, input: &RecurringInput) 
         return Err(AppError::BadRequest("transfer_wallet_id required".into()));
     }
     for wallet in [Some(input.wallet_id), input.transfer_wallet_id].into_iter().flatten() {
-        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2 and is_active)")
             .bind(wallet).bind(family_id).fetch_one(pool).await?;
         if !ok {
             return Err(AppError::BadRequest("wallet not found".into()));
@@ -82,7 +82,7 @@ async fn validate(pool: &sqlx::PgPool, family_id: Uuid, input: &RecurringInput) 
     }
     if let Some(cid) = input.category_id {
         let ok: bool = sqlx::query_scalar(
-            "select exists(select 1 from transaction_categories where id = $1 and family_id = $2)",
+            "select exists(select 1 from transaction_categories where id = $1 and family_id = $2 and is_active)",
         )
         .bind(cid).bind(family_id).fetch_one(pool).await?;
         if !ok {
@@ -279,6 +279,14 @@ async fn run_one(pool: &sqlx::PgPool, rec: &Recurring) -> AppResult<bool> {
             .bind(rec.id)
             .fetch_one(&mut *tx)
             .await?;
+        // Jangan pernah auto-post pengeluaran yang membuat saldo minus: lewati dulu, coba lagi tick berikutnya.
+        if rec.transaction_type == "expense" {
+            if let Err(e) = ledger::check_free_balance(&mut tx, family_id, rec.wallet_id, rec.amount).await {
+                tx.rollback().await.ok();
+                tracing::warn!("recurring {} skipped: {:?}", rec.id, e);
+                return Ok(false);
+            }
+        }
         ledger::post(
             &mut tx,
             family_id,
@@ -309,6 +317,7 @@ async fn run_one(pool: &sqlx::PgPool, rec: &Recurring) -> AppResult<bool> {
 
 pub async fn run_now(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     let n = run_due(&state.pool, Some(user.family_id)).await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "recurring.run_now", "recurring", None, json!({"created": n})).await;
     Ok(Json(json!({"created": n})))
 }
 

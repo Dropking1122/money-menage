@@ -234,8 +234,8 @@ export default function GoalsPage() {
               </div>
             </div>
             <div className="field">
-              <label>Dompet sumber</label>
-              <select value={alloc.wallet_id} onChange={(e) => setAlloc({ ...alloc, wallet_id: e.target.value })}>
+              <label htmlFor="dompet-sumber-1">Dompet sumber</label>
+              <select id="dompet-sumber-1" value={alloc.wallet_id} onChange={(e) => setAlloc({ ...alloc, wallet_id: e.target.value })}>
                 <option value="">Pilih dompet…</option>
                 {(wallets ?? []).map((w) => (
                   <option key={w.id} value={w.id}>
@@ -245,8 +245,8 @@ export default function GoalsPage() {
               </select>
             </div>
             <div className="field">
-              <label>Jumlah alokasi</label>
-              <input value={alloc.amount} onChange={(e) => setAlloc({ ...alloc, amount: e.target.value })} placeholder="contoh 500000" inputMode="decimal" />
+              <label htmlFor="jumlah-alokasi-2">Jumlah alokasi</label>
+              <input id="jumlah-alokasi-2" value={alloc.amount} onChange={(e) => setAlloc({ ...alloc, amount: e.target.value })} placeholder="contoh 500000" inputMode="decimal" />
               <p className="field-hint">Dana dikunci dari dompet untuk target ini; tidak tercatat sebagai pengeluaran.</p>
             </div>
             <button type="button" className="alloc-submit" disabled={!alloc.wallet_id || !alloc.amount} onClick={allocate}>Alokasikan</button>
@@ -280,27 +280,27 @@ export default function GoalsPage() {
       <form onSubmit={submit}>
         <div className="form">
           <div>
-            <label>Nama</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <label htmlFor="nama-3">Nama</label>
+            <input id="nama-3" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           </div>
           <div>
-            <label>Jumlah target</label>
-            <input value={form.target_amount} onChange={(e) => setForm({ ...form, target_amount: e.target.value })} inputMode="decimal" required />
+            <label htmlFor="jumlah-target-4">Jumlah target</label>
+            <input id="jumlah-target-4" value={form.target_amount} onChange={(e) => setForm({ ...form, target_amount: e.target.value })} inputMode="decimal" required />
           </div>
           <div>
-            <label>Tanggal target</label>
-            <input type="date" value={form.target_date} onChange={(e) => setForm({ ...form, target_date: e.target.value })} />
+            <label htmlFor="tanggal-target-5">Tanggal target</label>
+            <input id="tanggal-target-5" type="date" value={form.target_date} onChange={(e) => setForm({ ...form, target_date: e.target.value })} />
           </div>
           <div>
-            <label>Pemilik</label>
-            <select value={form.owner_member_id} onChange={(e) => setForm({ ...form, owner_member_id: e.target.value })}>
+            <label htmlFor="pemilik-6">Pemilik</label>
+            <select id="pemilik-6" value={form.owner_member_id} onChange={(e) => setForm({ ...form, owner_member_id: e.target.value })}>
               <option value="">— umum —</option>
               {(members ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
           <div className="wide">
-            <label>Keterangan</label>
-            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="keterangan-7">Keterangan</label>
+            <input id="keterangan-7" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div className="row wide">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>

@@ -43,12 +43,55 @@ pub struct SubKeys {
     pub auth: String,
 }
 
+/// Tolak endpoint yang bukan HTTPS atau mengarah ke alamat lokal/privat (cegah SSRF dari server).
+async fn endpoint_is_public(endpoint: &str) -> bool {
+    let Some(rest) = endpoint.strip_prefix("https://") else { return false };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || authority.len() > 255 {
+        return false;
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => authority,
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") || host.ends_with(".local") {
+        return false;
+    }
+    let addrs = match tokio::net::lookup_host((host, 443)).await {
+        Ok(a) => a.collect::<Vec<_>>(),
+        Err(_) => return false,
+    };
+    !addrs.is_empty()
+        && addrs.iter().all(|a| match a.ip() {
+            std::net::IpAddr::V4(v4) => {
+                !(v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+                    || v4.is_broadcast() || v4.is_multicast() || v4.octets()[0] == 0
+                    || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64))
+            }
+            std::net::IpAddr::V6(v6) => {
+                let seg = v6.segments();
+                !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast()
+                    || (seg[0] & 0xfe00) == 0xfc00
+                    || (seg[0] & 0xffc0) == 0xfe80
+                    || v6.to_ipv4_mapped().map(|m| m.is_loopback() || m.is_private() || m.is_link_local() || m.is_unspecified()).unwrap_or(false))
+            }
+        })
+}
+
 pub async fn subscribe(
     State(state): State<AppState>,
     user: AuthUser,
     Json(input): Json<SubscribeInput>,
 ) -> AppResult<Json<Value>> {
-    if input.endpoint.len() < 12 || input.keys.p256dh.is_empty() || input.keys.auth.is_empty() {
+    if input.endpoint.len() < 12
+        || input.endpoint.len() > 2048
+        || input.keys.p256dh.is_empty()
+        || input.keys.p256dh.len() > 512
+        || input.keys.auth.is_empty()
+        || input.keys.auth.len() > 256
+        || !endpoint_is_public(input.endpoint.trim()).await
+    {
         return Err(AppError::BadRequest("invalid push subscription".into()));
     }
     sqlx::query(
@@ -68,6 +111,7 @@ pub async fn subscribe(
         .bind(user.family_id)
         .fetch_one(&state.pool)
         .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "push.subscribe", "push_subscription", None, json!({})).await;
     Ok(Json(json!({ "ok": true, "subscriptions": count })))
 }
 
@@ -86,6 +130,7 @@ pub async fn unsubscribe(
         .bind(input.endpoint.trim())
         .execute(&state.pool)
         .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "push.unsubscribe", "push_subscription", None, json!({})).await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -228,11 +273,14 @@ pub async fn notify_due(state: &AppState) -> i64 {
         if delivered > 0 {
             notified += 1;
             tracing::info!("push: reminder sent for bill {name} ({delivered} device)");
+            // Tandai terkirim hanya bila minimal satu perangkat menerima; kegagalan sementara dicoba lagi.
+            let _ = sqlx::query("update bills set reminded_at = now() where id = $1")
+                .bind(bill_id)
+                .execute(&state.pool)
+                .await;
+        } else {
+            tracing::warn!("push: reminder for bill {name} not delivered, will retry");
         }
-        let _ = sqlx::query("update bills set reminded_at = now() where id = $1")
-            .bind(bill_id)
-            .execute(&state.pool)
-            .await;
     }
     notified
 }
@@ -265,5 +313,6 @@ pub async fn test_push(State(state): State<AppState>, user: AuthUser) -> AppResu
             Err(e) => tracing::warn!("push: test send failed: {e:?}"),
         }
     }
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "push.test", "push_subscription", None, json!({"sent": delivered, "total": subs.len()})).await;
     Ok(Json(json!({ "ok": true, "sent": delivered, "total": subs.len() })))
 }

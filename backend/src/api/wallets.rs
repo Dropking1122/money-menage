@@ -88,6 +88,11 @@ pub async fn create(
         .bind(user.family_id)
         .fetch_one(&state.pool)
         .await?;
+    if let Some(mid) = input.owner_member_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from family_members where id = $1 and family_id = $2 and is_active)")
+            .bind(mid).bind(user.family_id).fetch_one(&state.pool).await?;
+        if !ok { return Err(AppError::BadRequest("owner not found".into())); }
+    }
 
     let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
@@ -105,15 +110,17 @@ pub async fn create(
 
     if let Some(opening) = input.opening_balance {
         if opening != Decimal::ZERO {
+            let today = crate::tz::today(&state.pool, user.family_id).await;
             let tx_id: Uuid = sqlx::query_scalar(
                 "insert into transactions (family_id, wallet_id, created_by, transaction_type, amount,
                     transaction_date, description, status)
-                 values ($1,$2,$3,'adjustment',$4,current_date,'Saldo awal','posted') returning id",
+                 values ($1,$2,$3,'adjustment',$4,$5,'Saldo awal','posted') returning id",
             )
             .bind(user.family_id)
             .bind(id)
             .bind(user.user_id)
             .bind(opening)
+            .bind(today)
             .fetch_one(&mut *tx)
             .await?;
             ledger::post(
@@ -125,7 +132,7 @@ pub async fn create(
                 None,
                 None,
                 opening,
-                crate::tz::today(&state.pool, user.family_id).await,
+                today,
             )
             .await?;
         }
@@ -165,18 +172,31 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<WalletUpdate>,
 ) -> AppResult<Json<Wallet>> {
-    sqlx::query(
+    let name = match input.name.as_deref().map(str::trim) {
+        Some("") => return Err(AppError::BadRequest("name required".into())),
+        Some(v) => Some(v),
+        None => None,
+    };
+    if let Some(mid) = input.owner_member_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from family_members where id = $1 and family_id = $2 and is_active)")
+            .bind(mid).bind(user.family_id).fetch_one(&state.pool).await?;
+        if !ok { return Err(AppError::BadRequest("owner not found".into())); }
+    }
+    let res = sqlx::query(
         "update wallets set name = coalesce($1, name), owner_member_id = coalesce($2, owner_member_id),
             description = coalesce($3, description), updated_at = now()
          where id = $4 and family_id = $5",
     )
-    .bind(input.name)
+    .bind(name)
     .bind(input.owner_member_id)
     .bind(input.description)
     .bind(id)
     .bind(user.family_id)
     .execute(&state.pool)
     .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("wallet not found".into()));
+    }
     crate::activity::log(&state.pool, user.family_id, user.user_id, "wallet.update", "wallet", Some(id), json!({})).await;
     get(State(state), user, Path(id)).await
 }

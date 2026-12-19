@@ -252,16 +252,16 @@ export default function SettingsPage() {
           <h2>Keluarga</h2>
           <div className="form">
             <div className="wide">
-              <label>Nama keluarga</label>
-              <input value={fam.name} onChange={(e) => setFam({ ...fam, name: e.target.value })} required />
+              <label htmlFor="nama-keluarga-1">Nama keluarga</label>
+              <input id="nama-keluarga-1" value={fam.name} onChange={(e) => setFam({ ...fam, name: e.target.value })} required />
             </div>
             <div>
-              <label>Mata uang</label>
-              <input value={fam.currency} onChange={(e) => setFam({ ...fam, currency: e.target.value })} required />
+              <label htmlFor="mata-uang-2">Mata uang</label>
+              <input id="mata-uang-2" value={fam.currency} onChange={(e) => setFam({ ...fam, currency: e.target.value })} required />
             </div>
             <div>
-              <label>Zona waktu</label>
-              <input value={fam.timezone} onChange={(e) => setFam({ ...fam, timezone: e.target.value })} required />
+              <label htmlFor="zona-waktu-3">Zona waktu</label>
+              <input id="zona-waktu-3" value={fam.timezone} onChange={(e) => setFam({ ...fam, timezone: e.target.value })} required />
             </div>
             <div><button type="submit">Simpan</button></div>
           </div>
@@ -340,12 +340,12 @@ export default function SettingsPage() {
           <h2>Ganti password admin</h2>
           <div className="form">
             <div className="wide">
-              <label>Password saat ini</label>
-              <input type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} required autoComplete="current-password" />
+              <label htmlFor="password-saat-ini-4">Password saat ini</label>
+              <input id="password-saat-ini-4" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} required autoComplete="current-password" />
             </div>
             <div className="wide">
-              <label>Password baru (min 12 karakter)</label>
-              <input type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} required minLength={12} autoComplete="new-password" />
+              <label htmlFor="password-baru-min-12-kar-5">Password baru (min 12 karakter)</label>
+              <input id="password-baru-min-12-kar-5" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} required minLength={12} autoComplete="new-password" />
             </div>
             <div><button type="submit">Ganti</button></div>
           </div>
@@ -463,12 +463,12 @@ export default function SettingsPage() {
         <form onSubmit={addCat}>
           <div className="form">
             <div>
-              <label>Nama kategori</label>
-              <input value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} required />
+              <label htmlFor="nama-kategori-6">Nama kategori</label>
+              <input id="nama-kategori-6" value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} required />
             </div>
             <div>
-              <label>Jenis</label>
-              <select value={cat.kind} onChange={(e) => setCat({ ...cat, kind: e.target.value })}>
+              <label htmlFor="jenis-7">Jenis</label>
+              <select id="jenis-7" value={cat.kind} onChange={(e) => setCat({ ...cat, kind: e.target.value })}>
                 <option value="expense">Pengeluaran</option>
                 <option value="income">Pemasukan</option>
               </select>

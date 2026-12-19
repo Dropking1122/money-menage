@@ -91,8 +91,8 @@ export default function AddPage() {
           ))}
         </div>
 
-        <label>Jumlah</label>
-        <input
+        <label htmlFor="jumlah-1">Jumlah</label>
+        <input id="jumlah-1"
           inputMode="numeric"
           autoFocus
           value={amount}
@@ -111,8 +111,8 @@ export default function AddPage() {
 
         <div className="form" style={{ marginTop: 14 }}>
           <div>
-            <label>Dompet</label>
-            <select
+            <label htmlFor="dompet-2">Dompet</label>
+            <select id="dompet-2"
               value={wallet}
               onChange={(e) => {
                 setWallet(e.target.value);
@@ -127,8 +127,8 @@ export default function AddPage() {
           </div>
           {type === "transfer" ? (
             <div>
-              <label>Tujuan</label>
-              <select value={dest} onChange={(e) => setDest(e.target.value)}>
+              <label htmlFor="tujuan-3">Tujuan</label>
+              <select id="tujuan-3" value={dest} onChange={(e) => setDest(e.target.value)}>
                 <option value="">— pilih —</option>
                 {(wallets ?? []).filter((w) => w.id !== wallet).map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
@@ -137,8 +137,8 @@ export default function AddPage() {
             </div>
           ) : (
             <div>
-              <label>Kategori</label>
-              <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              <label htmlFor="kategori-4">Kategori</label>
+              <select id="kategori-4" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">— tanpa kategori —</option>
                 {cats.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
@@ -148,8 +148,8 @@ export default function AddPage() {
           )}
           {type !== "transfer" ? (
             <div>
-              <label>Anggota</label>
-              <select value={member} onChange={(e) => setMember(e.target.value)}>
+              <label htmlFor="anggota-5">Anggota</label>
+              <select id="anggota-5" value={member} onChange={(e) => setMember(e.target.value)}>
                 <option value="">— umum —</option>
                 {(members ?? []).map((m) => (
                   <option key={m.id} value={m.id}>{m.name}</option>
@@ -158,12 +158,12 @@ export default function AddPage() {
             </div>
           ) : null}
           <div>
-            <label>Tanggal</label>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <label htmlFor="tanggal-6">Tanggal</label>
+            <input id="tanggal-6" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
           <div className="wide">
-            <label>Keterangan</label>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="mis. belanja pasar" />
+            <label htmlFor="keterangan-7">Keterangan</label>
+            <input id="keterangan-7" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="mis. belanja pasar" />
           </div>
         </div>
 

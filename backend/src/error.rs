@@ -41,6 +41,12 @@ impl From<sqlx::Error> for AppError {
             sqlx::Error::Database(db) if db.is_unique_violation() => {
                 AppError::Conflict("duplicate record".into())
             }
+            sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+                AppError::BadRequest("referenced record not found".into())
+            }
+            sqlx::Error::Database(db) if db.is_check_violation() => {
+                AppError::BadRequest("data violates a constraint".into())
+            }
             other => AppError::Internal(other.to_string()),
         }
     }

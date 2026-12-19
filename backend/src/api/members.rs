@@ -97,6 +97,9 @@ pub async fn update(
     Json(input): Json<MemberInput>,
 ) -> AppResult<Json<Member>> {
     fetch(&state.pool, user.family_id, id).await?;
+    if input.name.trim().is_empty() {
+        return Err(AppError::BadRequest("name required".into()));
+    }
     let row = sqlx::query_as::<_, Member>(
         "update family_members set name = $1, relationship = $2, birth_date = $3, avatar_path = $4,
             notes = $5, is_active = coalesce($6, is_active), updated_at = now()

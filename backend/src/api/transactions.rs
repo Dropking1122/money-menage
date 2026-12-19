@@ -160,21 +160,21 @@ async fn fetch(pool: &sqlx::PgPool, family_id: Uuid, id: Uuid) -> AppResult<TxRo
 
 /// Pastikan rujukan transaksi memang milik keluarga ini (dompet, tujuan, kategori, anggota).
 async fn check_refs(pool: &sqlx::PgPool, family_id: Uuid, input: &TxInput) -> AppResult<()> {
-    let wal: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+    let wal: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2 and is_active)")
         .bind(input.wallet_id).bind(family_id).fetch_one(pool).await?;
     if !wal { return Err(AppError::BadRequest("wallet not found".into())); }
     if let Some(tw) = input.transfer_wallet_id {
-        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2 and is_active)")
             .bind(tw).bind(family_id).fetch_one(pool).await?;
         if !ok { return Err(AppError::BadRequest("transfer wallet not found".into())); }
     }
     if let Some(cid) = input.category_id {
-        let ok: bool = sqlx::query_scalar("select exists(select 1 from transaction_categories where id = $1 and family_id = $2)")
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from transaction_categories where id = $1 and family_id = $2 and is_active)")
             .bind(cid).bind(family_id).fetch_one(pool).await?;
         if !ok { return Err(AppError::BadRequest("category not found".into())); }
     }
     if let Some(mid) = input.member_id {
-        let ok: bool = sqlx::query_scalar("select exists(select 1 from family_members where id = $1 and family_id = $2)")
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from family_members where id = $1 and family_id = $2 and is_active)")
             .bind(mid).bind(family_id).fetch_one(pool).await?;
         if !ok { return Err(AppError::BadRequest("member not found".into())); }
     }
@@ -306,6 +306,9 @@ pub async fn update(
     if locked.as_deref() != Some("draft") {
         return Err(AppError::Conflict("only draft transactions can be edited".into()));
     }
+    if status == "posted" && input.transaction_type == "expense" {
+        ledger::check_free_balance(&mut tx, user.family_id, input.wallet_id, input.amount).await?;
+    }
     sqlx::query(
         "update transactions set wallet_id = $1, transfer_wallet_id = $2, category_id = $3, member_id = $4,
             transaction_type = $5, amount = $6, transaction_date = $7, description = $8,
@@ -342,6 +345,7 @@ pub async fn update(
         .await?;
     }
     tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "transaction.update", "transaction", Some(id), json!({"status": status})).await;
     Ok(Json(fetch(&state.pool, user.family_id, id).await?))
 }
 
@@ -363,6 +367,9 @@ pub async fn post_tx(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     }
     if !matches!(existing.transaction_type.as_str(), "income" | "expense" | "transfer" | "adjustment") {
         return Err(AppError::BadRequest("unsupported transaction type".into()));
+    }
+    if existing.transaction_type == "expense" {
+        ledger::check_free_balance(&mut tx, user.family_id, existing.wallet_id, existing.amount).await?;
     }
     ledger::post(
         &mut tx,
@@ -513,7 +520,7 @@ pub async fn replace(
         let reversal_id: Uuid = sqlx::query_scalar(
             "insert into transactions (family_id, wallet_id, transfer_wallet_id, category_id, member_id, created_by,
                 transaction_type, amount, transaction_date, description, status, reversal_of)
-             values ($1,$2,$3,$4,$5,$6,'reversal',$7,current_date,$8,'posted',$9) returning id",
+             values ($1,$2,$3,$4,$5,$6,'reversal',$7,$10,$8,'posted',$9) returning id",
         )
         .bind(user.family_id)
         .bind(existing.wallet_id)
@@ -524,18 +531,20 @@ pub async fn replace(
         .bind(existing.amount)
         .bind(format!("Pembatalan: {}", existing.description.clone().unwrap_or_default()))
         .bind(id)
+        .bind(existing.transaction_date)
         .fetch_one(&mut *tx)
         .await?;
         for (account_id, debit, credit) in entries {
             sqlx::query(
                 "insert into ledger_entries (family_id, transaction_id, account_id, debit, credit, entry_date)
-                 values ($1,$2,$3,$4,$5,current_date)",
+                 values ($1,$2,$3,$4,$5,$6)",
             )
             .bind(user.family_id)
             .bind(reversal_id)
             .bind(account_id)
             .bind(credit)
             .bind(debit)
+            .bind(existing.transaction_date)
             .execute(&mut *tx)
             .await?;
         }
@@ -567,6 +576,9 @@ pub async fn replace(
     .await?;
 
     if status == "posted" {
+        if input.transaction_type == "expense" {
+            ledger::check_free_balance(&mut tx, user.family_id, input.wallet_id, input.amount).await?;
+        }
         ledger::post(
             &mut tx,
             user.family_id,
@@ -641,6 +653,9 @@ pub async fn upload(
         .await?;
         saved.push(json!({"id": att_id, "name": filename, "mime": mime}));
     }
+    if !saved.is_empty() {
+        crate::activity::log(&state.pool, user.family_id, user.user_id, "transaction.attachment.upload", "transaction", Some(id), json!({"count": saved.len()})).await;
+    }
     Ok(Json(json!({"attachments": saved})))
 }
 
@@ -661,6 +676,7 @@ pub async fn download_attachment(
     .fetch_optional(&state.pool)
     .await?;
     let (path, mime, name) = row.ok_or(AppError::NotFound("attachment not found".into()))?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "transaction.attachment.download", "attachment", Some(id), json!({})).await;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| AppError::NotFound("attachment file missing".into()))?;

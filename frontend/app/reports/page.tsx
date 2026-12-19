@@ -21,7 +21,7 @@ type Charts = {
 type Reconcile = { debit: string; credit: string; difference: string; balanced: boolean; accounts: { code: string; name: string; account_type: string; debit: string; credit: string; balance: string }[] };
 type MemberRow = { member: string | null; income: string; expense: string };
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const PRESETS = [
   { id: "1m", label: "Bulan ini", r: () => { const n = new Date(); return [iso(new Date(n.getFullYear(), n.getMonth(), 1)), iso(n)]; } },
   { id: "3m", label: "3 bulan", r: () => { const n = new Date(); return [iso(new Date(n.getFullYear(), n.getMonth() - 2, 1)), iso(n)]; } },
@@ -79,25 +79,25 @@ export default function ReportsPage() {
       {showFilter ? (
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="form">
-            <div><label>Dari</label><input type="date" value={start} onChange={(e) => { setStart(e.target.value); setPreset(""); }} /></div>
-            <div><label>Sampai</label><input type="date" value={end} onChange={(e) => { setEnd(e.target.value); setPreset(""); }} /></div>
+            <div><label htmlFor="dari-1">Dari</label><input id="dari-1" type="date" value={start} onChange={(e) => { setStart(e.target.value); setPreset(""); }} /></div>
+            <div><label htmlFor="sampai-2">Sampai</label><input id="sampai-2" type="date" value={end} onChange={(e) => { setEnd(e.target.value); setPreset(""); }} /></div>
             <div>
-              <label>Dompet</label>
-              <select value={wallet} onChange={(e) => setWallet(e.target.value)}>
+              <label htmlFor="dompet-3">Dompet</label>
+              <select id="dompet-3" value={wallet} onChange={(e) => setWallet(e.target.value)}>
                 <option value="">Semua dompet</option>
                 {(wl.data ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
             <div>
-              <label>Anggota</label>
-              <select value={member} onChange={(e) => setMember(e.target.value)}>
+              <label htmlFor="anggota-4">Anggota</label>
+              <select id="anggota-4" value={member} onChange={(e) => setMember(e.target.value)}>
                 <option value="">Semua anggota</option>
                 {(ml.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </div>
             <div>
-              <label>Kelompokkan</label>
-              <select value={interval} onChange={(e) => setInterval(e.target.value)}>
+              <label htmlFor="kelompokkan-5">Kelompokkan</label>
+              <select id="kelompokkan-5" value={interval} onChange={(e) => setInterval(e.target.value)}>
                 <option value="day">Harian</option>
                 <option value="week">Mingguan</option>
                 <option value="month">Bulanan</option>

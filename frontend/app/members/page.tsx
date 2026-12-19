@@ -123,20 +123,20 @@ export default function MembersPage() {
       <form onSubmit={submit}>
         <div className="form">
           <div>
-            <label>Nama</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <label htmlFor="nama-1">Nama</label>
+            <input id="nama-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           </div>
           <div>
-            <label>Hubungan</label>
-            <input value={form.relationship} onChange={(e) => setForm({ ...form, relationship: e.target.value })} placeholder="Pasangan, Anak, …" />
+            <label htmlFor="hubungan-2">Hubungan</label>
+            <input id="hubungan-2" value={form.relationship} onChange={(e) => setForm({ ...form, relationship: e.target.value })} placeholder="Pasangan, Anak, …" />
           </div>
           <div>
-            <label>Tanggal lahir</label>
-            <input type="date" value={form.birth_date} onChange={(e) => setForm({ ...form, birth_date: e.target.value })} />
+            <label htmlFor="tanggal-lahir-3">Tanggal lahir</label>
+            <input id="tanggal-lahir-3" type="date" value={form.birth_date} onChange={(e) => setForm({ ...form, birth_date: e.target.value })} />
           </div>
           <div>
-            <label>Catatan</label>
-            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <label htmlFor="catatan-4">Catatan</label>
+            <input id="catatan-4" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </div>
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>

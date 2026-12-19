@@ -503,3 +503,10 @@ Verifikasi (Chromium 390 & 1440):
 - Verifikasi: `cargo build --release` ok, `cargo test --offline` 10/10 lulus, `pnpm build` ok, smoke `OK smoke-api`, ledger imbalance 0 (40 entri), migrasi 6 + backfill 1 alokasi aktif. Uji API: alokasi 1000 → `total_assets` tetap 5.304.855, `allocated` 400.000→401.000→400.000, `free_balance` 4.904.855→4.903.855→4.904.855; alokasi & pengeluaran melebihi saldo dompet ditolak 409. Data uji sementara dihapus.
 
 - Push: `.github/workflows/ci.yml` dikeluarkan dari repo karena PAT GitHub tanpa scope `workflow` (salinan di `/root/ci.yml.menage-money.bak`); commit `e92de38` sudah di-push ke `origin/main`. CI dijalankan lokal (`cargo test --offline`, `pnpm build`, `scripts/smoke-api.sh`).
+
+## Remediasi audit 2026-12-19 (H-01..L-14)
+- Backend: H-01 cek saldo bebas di update/post/replace; H-02 recurring skip bila saldo kurang; H-03 ekspor (wallets 6 kolom, Saldo Bebas = saldo − alokasi aktif, summary pakai status posted/reversed); M-01..M-11; L-03..L-14. Nominal ekspor pakai Decimal.
+- Frontend: tanggal lokal di laporan (H-04), pesan error login (429/500/jaringan), refresh sesi di Shell, 63 label ↔ input `htmlFor`/`id`.
+- Deploy: nginx live + repo `set_real_ip_from` Cloudflare + `real_ip_header CF-Connecting-IP`; unit repo ReadWritePaths disamakan.
+- Verifikasi: `cargo test` 10/10 ok, `cargo build --release` ok + restart, `pnpm build` ok, `nginx -t` ok, smoke 200 health, header CSP/HSTS ok, label live render `for`+`id`.
+- Catatan: `monero-miner.service` (user-installed) memakan ~2,3 GB RAM dan memblokir `cargo test` (OOM) — dihentikan sementara saat build.

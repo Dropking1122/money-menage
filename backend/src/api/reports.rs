@@ -192,7 +192,7 @@ async fn grouped(
                 sum(case when t.transaction_type = $2 then t.amount
                          when t.transaction_type = 'reversal' and o.transaction_type = $2 then -t.amount
                          else 0 end),
-                count(*) filter (where t.transaction_type = $2)
+                count(*) filter (where t.transaction_type = $2 and t.status = 'posted')
          from transactions t left join transactions o on o.id = t.reversal_of
          left join transaction_categories c on c.id = t.category_id
          left join wallets w on w.id = t.wallet_id
@@ -202,7 +202,7 @@ async fn grouped(
            and ($5::uuid is null or t.wallet_id = $5)
            and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
            and ($7::uuid is null or t.category_id = $7)
-         group by c.name order by sum(t.amount) desc",
+         group by c.name order by 2 desc",
     )
     .bind(family_id).bind(kind).bind(start).bind(end)
     .bind(f.wallet).bind(f.member).bind(f.category)
@@ -341,7 +341,7 @@ pub async fn savings(
     .await?;
     Ok(Json(rows.into_iter().map(|(id, name, status, target, due, allocated)| {
         let percent = if target > Decimal::ZERO {
-            (allocated / target * Decimal::from(100)).round_dp(1)
+            (allocated / target * Decimal::from(100)).round_dp(1).min(Decimal::from(100))
         } else {
             Decimal::ZERO
         };
@@ -452,7 +452,7 @@ pub async fn overview(
     let recent: Vec<Value> = sqlx::query_as::<_, (Uuid, String, Decimal, NaiveDate, Option<String>, Option<String>, String)>(
         "select t.id, t.transaction_type, t.amount, t.transaction_date, t.description, w.name, t.status
          from transactions t join wallets w on w.id = t.wallet_id
-         where t.family_id = $1
+         where t.family_id = $1 and t.status in ('posted','reversed')
            and ($2::uuid is null or coalesce(t.member_id, w.owner_member_id) = $2)
            and ($3::uuid is null or t.wallet_id = $3)
          order by t.transaction_date desc, t.created_at desc limit 8",

@@ -29,6 +29,15 @@ pub async fn run() {
     db::migrate(&pool).await.expect("migrations failed");
     db::bootstrap(&pool, "admin@menage.local", std::env::var("ADMIN_PASSWORD").ok().as_deref()).await
         .expect("bootstrap failed");
+    // Job export/backup yang terputus saat restart tidak akan pernah lanjut: tandai failed.
+    for q in [
+        "update export_jobs set status = 'failed', error = 'interrupted by restart' where status = 'processing'",
+        "update backup_records set status = 'failed', error = 'interrupted by restart' where status = 'processing'",
+    ] {
+        if let Err(e) = sqlx::query(q).execute(&pool).await {
+            tracing::warn!("reconcile stuck jobs failed: {e}");
+        }
+    }
     let cfg = std::sync::Arc::new(cfg);
     tokio::fs::create_dir_all(cfg.data_dir.clone()).await.ok();
     tokio::fs::create_dir_all(cfg.uploads()).await.ok();

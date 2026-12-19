@@ -169,44 +169,44 @@ export default function RecurringPage() {
       <form onSubmit={submit}>
         <div className="form">
           <div>
-            <label>Jenis</label>
-            <select value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value })}>
+            <label htmlFor="jenis-1">Jenis</label>
+            <select id="jenis-1" value={form.transaction_type} onChange={(e) => setForm({ ...form, transaction_type: e.target.value })}>
               <option value="expense">Pengeluaran</option>
               <option value="income">Pemasukan</option>
               <option value="transfer">Transfer</option>
             </select>
           </div>
           <div>
-            <label>Jumlah</label>
-            <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" required />
+            <label htmlFor="jumlah-2">Jumlah</label>
+            <input id="jumlah-2" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" required />
           </div>
           <div>
-            <label>Dompet</label>
-            <select value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })} required>
+            <label htmlFor="dompet-3">Dompet</label>
+            <select id="dompet-3" value={form.wallet_id} onChange={(e) => setForm({ ...form, wallet_id: e.target.value })} required>
               <option value="">— pilih —</option>
               {(wallets ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           </div>
           {form.transaction_type === "transfer" ? (
             <div>
-              <label>Dompet tujuan</label>
-              <select value={form.transfer_wallet_id} onChange={(e) => setForm({ ...form, transfer_wallet_id: e.target.value })} required>
+              <label htmlFor="dompet-tujuan-4">Dompet tujuan</label>
+              <select id="dompet-tujuan-4" value={form.transfer_wallet_id} onChange={(e) => setForm({ ...form, transfer_wallet_id: e.target.value })} required>
                 <option value="">— pilih —</option>
                 {(wallets ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
           ) : (
             <div>
-              <label>Kategori</label>
-              <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
+              <label htmlFor="kategori-5">Kategori</label>
+              <select id="kategori-5" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
                 <option value="">— tanpa kategori —</option>
                 {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
           )}
           <div>
-            <label>Frekuensi</label>
-            <select value={form.frequency} onChange={(e) => setForm({ ...form, frequency: e.target.value })}>
+            <label htmlFor="frekuensi-6">Frekuensi</label>
+            <select id="frekuensi-6" value={form.frequency} onChange={(e) => setForm({ ...form, frequency: e.target.value })}>
               <option value="daily">Harian</option>
               <option value="weekly">Mingguan</option>
               <option value="monthly">Bulanan</option>
@@ -215,16 +215,16 @@ export default function RecurringPage() {
             </select>
           </div>
           <div>
-            <label>Interval</label>
-            <input type="number" min={1} value={form.interval_count} onChange={(e) => setForm({ ...form, interval_count: Math.max(1, Number(e.target.value) || 1) })} required />
+            <label htmlFor="interval-7">Interval</label>
+            <input id="interval-7" type="number" min={1} value={form.interval_count} onChange={(e) => setForm({ ...form, interval_count: Math.max(1, Number(e.target.value) || 1) })} required />
           </div>
           <div>
-            <label>Mulai tanggal</label>
-            <input type="date" value={form.next_run_date} onChange={(e) => setForm({ ...form, next_run_date: e.target.value })} required />
+            <label htmlFor="mulai-tanggal-8">Mulai tanggal</label>
+            <input id="mulai-tanggal-8" type="date" value={form.next_run_date} onChange={(e) => setForm({ ...form, next_run_date: e.target.value })} required />
           </div>
           <div className="wide">
-            <label>Keterangan</label>
-            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="keterangan-9">Keterangan</label>
+            <input id="keterangan-9" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div className="row">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
