@@ -9,8 +9,7 @@ use uuid::Uuid;
 use crate::auth::{AppState, AuthUser};
 use crate::error::AppResult;
 
-fn dates(q: &HashMap<String, String>) -> (NaiveDate, NaiveDate) {
-    let today = chrono::Utc::now().date_naive();
+fn dates(q: &HashMap<String, String>, today: NaiveDate) -> (NaiveDate, NaiveDate) {
     let start = q
         .get("start")
         .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok())
@@ -56,15 +55,22 @@ pub async fn summary(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Value>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     let f = Filter::new(&q);
     let sum = |kind: &'static str| {
         let pool = state.pool.clone();
         async move {
             let v: Decimal = sqlx::query_scalar(
-                "select coalesce(sum(t.amount),0) from transactions t
+                "select coalesce(sum(case
+                     when t.transaction_type = $2 and t.status in ('posted','reversed') then t.amount
+                     when t.transaction_type = 'reversal' and o.transaction_type = $2 then -t.amount
+                     else 0 end),0)
+                 from transactions t
+                 left join transactions o on o.id = t.reversal_of
                  left join wallets w on w.id = t.wallet_id
-                 where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
+                 where t.family_id = $1 and t.status in ('posted','reversed')
+                   and t.transaction_type in ($2, 'reversal')
                    and t.transaction_date between $3 and $4
                    and ($5::uuid is null or t.wallet_id = $5)
                    and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
@@ -82,6 +88,7 @@ pub async fn summary(
     let transfer = sum("transfer").await?;
 
     // Aset mengikuti filter: dompet terpilih dan/atau dompet milik anggota terpilih.
+    // Total aset = saldo dompet + saldo akun target (dana teralokasi tetap aset).
     let (assets, allocated, free): (Decimal, Decimal, Decimal) = sqlx::query_as(
         "select
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
@@ -89,7 +96,13 @@ pub async fn summary(
                       join wallets w on w.id = a.wallet_id
                       where w.family_id = $1
                         and ($2::uuid is null or w.id = $2)
-                        and ($3::uuid is null or w.owner_member_id = $3)), 0),
+                        and ($3::uuid is null or w.owner_member_id = $3)), 0)
+            + coalesce((select sum(e.debit - e.credit) from ledger_entries e
+                      join ledger_accounts a on a.id = e.account_id
+                      join savings_goals g on g.id = a.goal_id
+                      where a.family_id = $1 and a.goal_id is not null
+                        and $2::uuid is null
+                        and ($3::uuid is null or g.owner_member_id = $3)), 0),
             coalesce((select sum(ga.amount) from goal_allocations ga
                       join wallets w on w.id = ga.wallet_id
                       where ga.family_id = $1 and ga.status = 'active'
@@ -99,11 +112,6 @@ pub async fn summary(
                       join ledger_accounts a on a.id = e.account_id
                       join wallets w on w.id = a.wallet_id
                       where w.family_id = $1
-                        and ($2::uuid is null or w.id = $2)
-                        and ($3::uuid is null or w.owner_member_id = $3)), 0)
-            - coalesce((select sum(ga.amount) from goal_allocations ga
-                      join wallets w on w.id = ga.wallet_id
-                      where ga.family_id = $1 and ga.status = 'active'
                         and ($2::uuid is null or w.id = $2)
                         and ($3::uuid is null or w.owner_member_id = $3)), 0)",
     )
@@ -138,14 +146,21 @@ pub async fn cash_flow(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     let f = Filter::new(&q);
     let sql = format!(
         "select date_trunc('{}', t.transaction_date)::date as bucket,
-                coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
-                coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
-         from transactions t left join wallets w on w.id = t.wallet_id
-         where t.family_id = $1 and t.status = 'posted' and t.transaction_type in ('income','expense')
+                coalesce(sum(case when t.transaction_type = 'income' then t.amount
+                                  when t.transaction_type = 'reversal' and o.transaction_type = 'income' then -t.amount
+                                  else 0 end), 0),
+                coalesce(sum(case when t.transaction_type = 'expense' then t.amount
+                                  when t.transaction_type = 'reversal' and o.transaction_type = 'expense' then -t.amount
+                                  else 0 end), 0)
+         from transactions t left join transactions o on o.id = t.reversal_of
+         left join wallets w on w.id = t.wallet_id
+         where t.family_id = $1 and t.status in ('posted','reversed')
+           and t.transaction_type in ('income','expense','reversal')
            and t.transaction_date between $2 and $3
            and ($4::uuid is null or t.wallet_id = $4)
            and ($5::uuid is null or coalesce(t.member_id, w.owner_member_id) = $5)
@@ -173,10 +188,16 @@ async fn grouped(
     f: Filter,
 ) -> AppResult<Vec<Value>> {
     let rows: Vec<(Option<String>, Decimal, i64)> = sqlx::query_as(
-        "select coalesce(c.name, 'Tanpa kategori'), sum(t.amount), count(*)
-         from transactions t left join transaction_categories c on c.id = t.category_id
+        "select coalesce(c.name, 'Tanpa kategori'),
+                sum(case when t.transaction_type = $2 then t.amount
+                         when t.transaction_type = 'reversal' and o.transaction_type = $2 then -t.amount
+                         else 0 end),
+                count(*) filter (where t.transaction_type = $2)
+         from transactions t left join transactions o on o.id = t.reversal_of
+         left join transaction_categories c on c.id = t.category_id
          left join wallets w on w.id = t.wallet_id
-         where t.family_id = $1 and t.status = 'posted' and t.transaction_type = $2
+         where t.family_id = $1 and t.status in ('posted','reversed')
+           and t.transaction_type in ($2, 'reversal')
            and t.transaction_date between $3 and $4
            and ($5::uuid is null or t.wallet_id = $5)
            and ($6::uuid is null or coalesce(t.member_id, w.owner_member_id) = $6)
@@ -197,7 +218,8 @@ pub async fn expenses(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     Ok(Json(grouped(&state, user.family_id, start, end, "expense", Filter::new(&q)).await?))
 }
 
@@ -206,7 +228,8 @@ pub async fn income(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     Ok(Json(grouped(&state, user.family_id, start, end, "income", Filter::new(&q)).await?))
 }
 
@@ -224,8 +247,6 @@ pub async fn wallets(
                 where ga.wallet_id = w.id and ga.status = 'active'), 0),
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
                 join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0)
-            - coalesce((select sum(ga.amount) from goal_allocations ga
-                where ga.wallet_id = w.id and ga.status = 'active'), 0)
          from wallets w left join family_members m on m.id = w.owner_member_id
          where w.family_id = $1 and w.is_active
            and ($2::uuid is null or w.id = $2)
@@ -246,15 +267,23 @@ pub async fn members(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     let f = Filter::new(&q);
     let rows: Vec<(Option<String>, Decimal, Decimal)> = sqlx::query_as(
         "select coalesce(m.name, 'Keluarga'),
-            coalesce(sum(t.amount) filter (where t.transaction_type = 'income'), 0),
-            coalesce(sum(t.amount) filter (where t.transaction_type = 'expense'), 0)
-         from transactions t left join wallets w on w.id = t.wallet_id
+            coalesce(sum(case when t.transaction_type = 'income' then t.amount
+                              when t.transaction_type = 'reversal' and o.transaction_type = 'income' then -t.amount
+                              else 0 end), 0),
+            coalesce(sum(case when t.transaction_type = 'expense' then t.amount
+                              when t.transaction_type = 'reversal' and o.transaction_type = 'expense' then -t.amount
+                              else 0 end), 0)
+         from transactions t left join transactions o on o.id = t.reversal_of
+         left join wallets w on w.id = t.wallet_id
          left join family_members m on m.id = coalesce(t.member_id, w.owner_member_id)
-         where t.family_id = $1 and t.status = 'posted' and t.transaction_date between $2 and $3
+         where t.family_id = $1 and t.status in ('posted','reversed')
+           and t.transaction_type in ('income','expense','reversal')
+           and t.transaction_date between $2 and $3
            and ($4::uuid is null or t.wallet_id = $4)
            and ($5::uuid is null or coalesce(t.member_id, w.owner_member_id) = $5)
            and ($6::uuid is null or t.category_id = $6)
@@ -331,7 +360,8 @@ pub async fn people(
     user: AuthUser,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Json<Vec<Value>>> {
-    let (start, end) = dates(&q);
+    let today = crate::tz::today(&state.pool, user.family_id).await;
+    let (start, end) = dates(&q, today);
     let rows: Vec<(Uuid, String, Option<String>, Decimal, Decimal, Decimal, Decimal, i64)> = sqlx::query_as(
         "select m.id, m.name, m.relationship,
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
@@ -351,6 +381,7 @@ pub async fn people(
                         and t.transaction_type = 'expense' and t.transaction_date between $2 and $3), 0),
             (select count(*) from transactions t join wallets w on w.id = t.wallet_id
                       where t.family_id = $1 and t.status = 'posted'
+                        and t.transaction_type not in ('allocation','allocation_release')
                         and coalesce(t.member_id, w.owner_member_id) = m.id
                         and t.transaction_date between $2 and $3)
          from family_members m
@@ -369,8 +400,6 @@ pub async fn people(
                       where ga.wallet_id = w.id and ga.status = 'active'), 0),
             coalesce((select sum(e.debit - e.credit) from ledger_entries e
                       join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0)
-            - coalesce((select sum(ga.amount) from goal_allocations ga
-                      where ga.wallet_id = w.id and ga.status = 'active'), 0)
          from wallets w
          where w.family_id = $1 and w.is_active and w.owner_member_id is not null
          order by w.name",
@@ -405,7 +434,7 @@ pub async fn people(
     Ok(Json(rows.into_iter().map(|(id, name, relationship, balance, allocated, income, expense, tx_count)| {
         json!({
             "id": id, "name": name, "relationship": relationship,
-            "balance": balance, "allocated": allocated, "free_balance": balance - allocated,
+            "balance": balance, "allocated": allocated, "free_balance": balance,
             "income": income, "expense": expense, "net": income - expense, "transaction_count": tx_count,
             "wallets": by_owner.remove(&id).unwrap_or_default(),
             "goals": goals_by_owner.remove(&id).unwrap_or_default(),

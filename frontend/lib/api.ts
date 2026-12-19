@@ -45,9 +45,14 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: an
   return data as T;
 }
 
+let CURRENCY = "IDR";
+export function setCurrency(c?: string | null) {
+  if (c && /^[A-Z]{3}$/.test(c)) CURRENCY = c;
+}
+
 export const money = (v: string | number | null | undefined) => {
   const n = Number(v ?? 0);
-  return n.toLocaleString("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 2 });
+  return n.toLocaleString("id-ID", { style: "currency", currency: CURRENCY, maximumFractionDigits: 2 });
 };
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };

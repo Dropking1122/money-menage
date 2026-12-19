@@ -64,6 +64,31 @@ fn repeat_of(v: &Option<String>) -> AppResult<&str> {
     }
 }
 
+async fn check_refs(
+    pool: &sqlx::PgPool,
+    family_id: Uuid,
+    wallet_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+) -> AppResult<()> {
+    if let Some(wid) = wallet_id {
+        let ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+            .bind(wid).bind(family_id).fetch_one(pool).await?;
+        if !ok {
+            return Err(AppError::BadRequest("wallet not found".into()));
+        }
+    }
+    if let Some(cid) = category_id {
+        let ok: bool = sqlx::query_scalar(
+            "select exists(select 1 from transaction_categories where id = $1 and family_id = $2)",
+        )
+        .bind(cid).bind(family_id).fetch_one(pool).await?;
+        if !ok {
+            return Err(AppError::BadRequest("category not found".into()));
+        }
+    }
+    Ok(())
+}
+
 pub async fn create(
     State(state): State<AppState>,
     user: AuthUser,
@@ -72,6 +97,7 @@ pub async fn create(
     if input.name.trim().is_empty() || input.amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("name and positive amount required".into()));
     }
+    check_refs(&state.pool, user.family_id, input.wallet_id, input.category_id).await?;
     let repeat = repeat_of(&input.repeat_kind)?;
     let row = sqlx::query_as::<_, Bill>(
         "insert into bills (family_id, name, amount, due_date, wallet_id, category_id, notes, repeat_kind)
@@ -101,6 +127,7 @@ pub async fn update(
     if input.name.trim().is_empty() || input.amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("name and positive amount required".into()));
     }
+    check_refs(&state.pool, user.family_id, input.wallet_id, input.category_id).await?;
     let repeat = repeat_of(&input.repeat_kind)?;
     let mut tx = state.pool.begin().await?;
     let row = sqlx::query_as::<_, Bill>(
@@ -156,6 +183,7 @@ pub async fn update(
         }
     }
     tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.update", "bill", Some(row.id), json!({"next_bill_id": next_id})).await;
     let mut out = serde_json::to_value(&row).map_err(|e| AppError::Internal(e.to_string()))?;
     if let Some(obj) = out.as_object_mut() {
         obj.insert("next_bill_id".into(), json!(next_id));
@@ -175,20 +203,32 @@ pub async fn pay(
     Path(id): Path<Uuid>,
     Json(input): Json<PayInput>,
 ) -> AppResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
     let bill = sqlx::query_as::<_, Bill>(
         "select id, name, amount, due_date, status, wallet_id, category_id, notes, repeat_kind, created_at
-         from bills where id = $1 and family_id = $2",
+         from bills where id = $1 and family_id = $2 for update",
     )
     .bind(id)
     .bind(user.family_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::NotFound("bill not found".into()))?;
     if bill.status == "paid" {
         return Err(AppError::Conflict("bill already paid".into()));
     }
-    let date = input.paid_date.unwrap_or_else(|| Utc::now().date_naive());
-    let mut tx = state.pool.begin().await?;
+    let wallet_ok: bool = sqlx::query_scalar("select exists(select 1 from wallets where id = $1 and family_id = $2)")
+        .bind(input.wallet_id)
+        .bind(user.family_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !wallet_ok {
+        return Err(AppError::BadRequest("wallet not found".into()));
+    }
+    crate::ledger::check_free_balance(&mut tx, user.family_id, input.wallet_id, bill.amount).await?;
+    let date = match input.paid_date {
+        Some(d) => d,
+        None => crate::tz::today(&state.pool, user.family_id).await,
+    };
     let tx_id: Uuid = sqlx::query_scalar(
         "insert into transactions (family_id, wallet_id, category_id, created_by, transaction_type, amount,
             transaction_date, description, status)
@@ -215,7 +255,7 @@ pub async fn pay(
         date,
     )
     .await?;
-    sqlx::query("insert into bill_payments (bill_id, amount, transaction_id) values ($1,$2,$3)")
+    sqlx::query("insert into bill_payments (bill_id, amount, transaction_id) values ($1,$2,$3) on conflict (bill_id) do nothing")
         .bind(id)
         .bind(bill.amount)
         .bind(tx_id)
@@ -271,5 +311,6 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         .bind(user.family_id)
         .execute(&state.pool)
         .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "bill.delete", "bill", Some(id), json!({})).await;
     Ok(Json(json!({"ok": true})))
 }

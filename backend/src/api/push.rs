@@ -134,8 +134,8 @@ async fn send_to(
     client.send(builder.build()?).await
 }
 
-fn due_text(due: NaiveDate) -> String {
-    let days = (due - Utc::now().date_naive()).num_days();
+fn due_text(due: NaiveDate, today: NaiveDate) -> String {
+    let days = (due - today).num_days();
     match days {
         d if d > 1 => format!("jatuh tempo {d} hari lagi"),
         1 => "jatuh tempo besok".into(),
@@ -147,10 +147,20 @@ fn due_text(due: NaiveDate) -> String {
 /// Kirim pengingat untuk tagihan belum bayar yang jatuh tempo <= 5 hari lagi.
 /// Dipanggil scheduler tiap 5 menit; `reminded_at` mencegah pengingat ganda.
 pub async fn notify_due(state: &AppState) -> i64 {
-    let today = Utc::now().date_naive();
+    let tz_rows: Vec<(Uuid, String)> = sqlx::query_as("select id, timezone from families")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+    let today_by_family: std::collections::HashMap<Uuid, NaiveDate> = tz_rows
+        .into_iter()
+        .map(|(id, tz)| {
+            let tz: chrono_tz::Tz = tz.parse().unwrap_or(chrono_tz::UTC);
+            (id, Utc::now().with_timezone(&tz).date_naive())
+        })
+        .collect();
     let bills: Vec<(Uuid, Uuid, String, Decimal, NaiveDate)> = match sqlx::query_as(
         "select id, family_id, name, amount, due_date from bills
-         where status = 'unpaid' and reminded_at is null and due_date <= current_date + 5
+         where status = 'unpaid' and reminded_at is null
          order by due_date",
     )
     .fetch_all(&state.pool)
@@ -178,6 +188,10 @@ pub async fn notify_due(state: &AppState) -> i64 {
     };
     let mut notified = 0;
     for (bill_id, family_id, name, amount, due) in bills {
+        let today = today_by_family.get(&family_id).copied().unwrap_or_else(|| Utc::now().date_naive());
+        if due > today + chrono::Duration::days(5) {
+            continue;
+        }
         let subs: Vec<(String, String, String)> = match sqlx::query_as(
             "select endpoint, p256dh, auth from push_subscriptions where family_id = $1",
         )
@@ -193,7 +207,7 @@ pub async fn notify_due(state: &AppState) -> i64 {
         }
         let payload = json!({
             "title": format!("Tagihan: {name}"),
-            "body": format!("{} · {}", rupiah(amount), due_text(due)),
+            "body": format!("{} · {}", rupiah(amount), due_text(due, today)),
             "url": "/bills/",
             "tag": format!("bill-{bill_id}"),
             "due_date": due.to_string(),
@@ -220,7 +234,6 @@ pub async fn notify_due(state: &AppState) -> i64 {
             .execute(&state.pool)
             .await;
     }
-    let _ = today;
     notified
 }
 

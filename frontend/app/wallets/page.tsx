@@ -101,7 +101,7 @@ export default function WalletsPage() {
     owner === "" ? true : owner === "shared" ? !w.owner_member_id : w.owner_member_id === owner
   );
   const sumBalance = shown.reduce((a, w) => a + Number(w.balance), 0);
-  const sumFree = shown.reduce((a, w) => a + Number(w.free_balance), 0);
+  const sumAlloc = shown.reduce((a, w) => a + Number(w.allocated), 0);
   const ownerLabel = owner === "" ? "semua dompet" : owner === "shared" ? "dompet bersama" : (members ?? []).find((m) => m.id === owner)?.name || "pribadi";
 
   return (
@@ -118,7 +118,7 @@ export default function WalletsPage() {
         <div className="row">
           <h2>Dompet · {ownerLabel}</h2>
           <span className="push muted" style={{ fontSize: 13 }}>
-            Saldo {money(sumBalance)} · tersedia {money(sumFree)}
+            Saldo {money(sumBalance)} · dialokasikan {money(sumAlloc)}
           </span>
           <AddButton label="Tambah dompet" onClick={openAdd} />
         </div>
@@ -133,7 +133,6 @@ export default function WalletsPage() {
               <th>Pemilik</th>
               <th className="num">Saldo</th>
               <th className="num">Dialokasikan</th>
-              <th className="num">Tersedia</th>
               <th></th>
             </tr>
           </thead>
@@ -148,7 +147,6 @@ export default function WalletsPage() {
                 <td className="muted">{w.owner_name || "—"}</td>
                 <td className="num">{money(w.balance)}</td>
                 <td className="num muted">{money(w.allocated)}</td>
-                <td className="num">{money(w.free_balance)}</td>
                 <td className="right">
                   <button className="ghost small" onClick={() => startEdit(w)}>Ubah</button>{" "}
                   {w.is_active ? <button className="ghost small" onClick={() => archive(w)}>Arsipkan</button> : <span className="tag">arsip</span>}

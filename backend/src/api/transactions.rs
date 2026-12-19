@@ -31,11 +31,14 @@ pub struct TxRow {
     pub category_name: Option<String>,
     pub member_name: Option<String>,
     pub created_at: DateTime<Utc>,
+    pub attachments: Value,
 }
 
 const SELECT: &str = "select t.id, t.wallet_id, t.transfer_wallet_id, t.category_id, t.member_id,
         t.transaction_type, t.amount, t.transaction_date, t.description, t.reference_number, t.status,
-        t.reversal_of, w.name as wallet_name, c.name as category_name, m.name as member_name, t.created_at
+        t.reversal_of, w.name as wallet_name, c.name as category_name, m.name as member_name, t.created_at,
+        coalesce((select json_agg(json_build_object('id', a.id, 'name', a.original_name, 'mime', a.mime, 'size', a.size_bytes) order by a.created_at)
+                  from attachments a where a.transaction_id = t.id), '[]'::json) as attachments
     from transactions t
     left join wallets w on w.id = t.wallet_id
     left join transaction_categories c on c.id = t.category_id
@@ -189,9 +192,15 @@ pub async fn create(
     if !matches!(status, "draft" | "posted") {
         return Err(AppError::BadRequest("status must be draft or posted".into()));
     }
-    let date = input.transaction_date.unwrap_or_else(|| Utc::now().date_naive());
+    let date = match input.transaction_date {
+        Some(d) => d,
+        None => crate::tz::today(&state.pool, user.family_id).await,
+    };
 
     let mut tx = state.pool.begin().await?;
+    if input.transaction_type == "expense" && status == "posted" {
+        crate::ledger::check_free_balance(&mut tx, user.family_id, input.wallet_id, input.amount).await?;
+    }
     let inserted = sqlx::query_scalar::<_, Uuid>(
         "insert into transactions (family_id, wallet_id, transfer_wallet_id, category_id, member_id, created_by,
             transaction_type, amount, transaction_date, description, reference_number, status, idempotency_key)
@@ -287,6 +296,16 @@ pub async fn update(
     let date = input.transaction_date.unwrap_or(existing.transaction_date);
 
     let mut tx = state.pool.begin().await?;
+    let locked: Option<String> = sqlx::query_scalar(
+        "select status from transactions where id = $1 and family_id = $2 for update",
+    )
+    .bind(id)
+    .bind(user.family_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if locked.as_deref() != Some("draft") {
+        return Err(AppError::Conflict("only draft transactions can be edited".into()));
+    }
     sqlx::query(
         "update transactions set wallet_id = $1, transfer_wallet_id = $2, category_id = $3, member_id = $4,
             transaction_type = $5, amount = $6, transaction_date = $7, description = $8,
@@ -327,17 +346,24 @@ pub async fn update(
 }
 
 pub async fn post_tx(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<TxRow>> {
-    let existing = fetch(&state.pool, user.family_id, id).await?;
+    let mut tx = state.pool.begin().await?;
+    let sql = format!("{SELECT} where t.id = $1 and t.family_id = $2 for update of t");
+    let existing = sqlx::query_as::<_, TxRow>(&sql)
+        .bind(id)
+        .bind(user.family_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("transaction not found".into()))?;
     if existing.status == "posted" {
+        tx.rollback().await.ok();
         return Ok(Json(existing));
     }
-    if existing.status == "reversed" {
+    if existing.status != "draft" {
         return Err(AppError::Conflict("transaction already reversed".into()));
     }
     if !matches!(existing.transaction_type.as_str(), "income" | "expense" | "transfer" | "adjustment") {
         return Err(AppError::BadRequest("unsupported transaction type".into()));
     }
-    let mut tx = state.pool.begin().await?;
     ledger::post(
         &mut tx,
         user.family_id,
@@ -361,14 +387,23 @@ pub async fn post_tx(State(state): State<AppState>, user: AuthUser, Path(id): Pa
 }
 
 pub async fn reverse(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<TxRow>> {
-    let existing = fetch(&state.pool, user.family_id, id).await?;
+    let mut tx = state.pool.begin().await?;
+    let sql = format!("{SELECT} where t.id = $1 and t.family_id = $2 for update of t");
+    let existing = sqlx::query_as::<_, TxRow>(&sql)
+        .bind(id)
+        .bind(user.family_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("transaction not found".into()))?;
     if existing.status != "posted" {
         return Err(AppError::Conflict("only posted transactions can be reversed".into()));
     }
     if existing.transaction_type == "reversal" {
         return Err(AppError::Conflict("a reversal cannot be reversed".into()));
     }
-    let mut tx = state.pool.begin().await?;
+    if matches!(existing.transaction_type.as_str(), "allocation" | "allocation_release") {
+        return Err(AppError::Conflict("goal allocation cannot be reversed; release it from the goal".into()));
+    }
     let entries: Vec<(Uuid, Decimal, Decimal)> =
         sqlx::query_as("select account_id, debit, credit from ledger_entries where transaction_id = $1")
             .bind(id)
@@ -380,7 +415,7 @@ pub async fn reverse(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     let reversal_id: Uuid = sqlx::query_scalar(
         "insert into transactions (family_id, wallet_id, transfer_wallet_id, category_id, member_id, created_by,
             transaction_type, amount, transaction_date, description, status, reversal_of)
-         values ($1,$2,$3,$4,$5,$6,'reversal',$7,current_date,$8,'posted',$9) returning id",
+         values ($1,$2,$3,$4,$5,$6,'reversal',$7,$8,$9,'posted',$10) returning id",
     )
     .bind(user.family_id)
     .bind(existing.wallet_id)
@@ -389,6 +424,7 @@ pub async fn reverse(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     .bind(existing.member_id)
     .bind(user.user_id)
     .bind(existing.amount)
+    .bind(existing.transaction_date)
     .bind(format!(
         "Pembatalan: {}",
         existing.description.clone().unwrap_or_default()
@@ -400,13 +436,14 @@ pub async fn reverse(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     for (account_id, debit, credit) in entries {
         sqlx::query(
             "insert into ledger_entries (family_id, transaction_id, account_id, debit, credit, entry_date)
-             values ($1,$2,$3,$4,$5,current_date)",
+             values ($1,$2,$3,$4,$5,$6)",
         )
         .bind(user.family_id)
         .bind(reversal_id)
         .bind(account_id)
         .bind(credit)
         .bind(debit)
+        .bind(existing.transaction_date)
         .execute(&mut *tx)
         .await?;
     }
@@ -434,6 +471,9 @@ pub async fn replace(
     if existing.transaction_type == "reversal" {
         return Err(AppError::Conflict("a reversal cannot be replaced".into()));
     }
+    if matches!(existing.transaction_type.as_str(), "allocation" | "allocation_release") {
+        return Err(AppError::Conflict("goal allocation cannot be replaced".into()));
+    }
     if existing.status == "reversed" {
         return Err(AppError::Conflict("reversed transaction cannot be edited".into()));
     }
@@ -441,10 +481,26 @@ pub async fn replace(
     if !matches!(status, "draft" | "posted") {
         return Err(AppError::BadRequest("status must be draft or posted".into()));
     }
-    let date = input.transaction_date.unwrap_or_else(|| Utc::now().date_naive());
+    let date = match input.transaction_date {
+        Some(d) => d,
+        None => crate::tz::today(&state.pool, user.family_id).await,
+    };
     let desc = input.description.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty());
 
     let mut tx = state.pool.begin().await?;
+    let locked: Option<String> = sqlx::query_scalar(
+        "select status from transactions where id = $1 and family_id = $2 for update",
+    )
+    .bind(id)
+    .bind(user.family_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if locked.as_deref() == Some("reversed") {
+        return Err(AppError::Conflict("reversed transaction cannot be edited".into()));
+    }
+    if locked.as_deref() != Some(existing.status.as_str()) {
+        return Err(AppError::Conflict("transaction changed, reload and retry".into()));
+    }
     if existing.status == "posted" {
         let entries: Vec<(Uuid, Decimal, Decimal)> =
             sqlx::query_as("select account_id, debit, credit from ledger_entries where transaction_id = $1")
@@ -549,6 +605,15 @@ pub async fn upload(
         if data.len() > 10 * 1024 * 1024 {
             return Err(AppError::BadRequest("file too large (max 10MB)".into()));
         }
+        let magic_ok = match mime.as_str() {
+            "image/jpeg" => data.starts_with(&[0xFF, 0xD8, 0xFF]),
+            "image/png" => data.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+            "image/webp" => data.len() > 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP",
+            _ => data.starts_with(b"%PDF-"),
+        };
+        if !magic_ok {
+            return Err(AppError::BadRequest("file content does not match its type".into()));
+        }
         let ext = match mime.as_str() {
             "image/jpeg" => "jpg",
             "image/png" => "png",
@@ -579,6 +644,10 @@ pub async fn upload(
     Ok(Json(json!({"attachments": saved})))
 }
 
+fn percent_encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || ".-_".contains(b as char) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect()
+}
+
 pub async fn download_attachment(
     State(state): State<AppState>,
     user: AuthUser,
@@ -600,7 +669,11 @@ pub async fn download_attachment(
             (header::CONTENT_TYPE, mime),
             (
                 header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", name.replace('"', "")),
+                format!(
+                    "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                    name.chars().map(|c| if c.is_ascii_alphanumeric() || "._- ".contains(c) { c } else { '_' }).collect::<String>().replace('"', ""),
+                    percent_encode(&name)
+                ),
             ),
         ],
         bytes,

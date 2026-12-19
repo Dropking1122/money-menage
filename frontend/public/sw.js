@@ -1,4 +1,4 @@
-const CACHE = "menage-v6";
+const CACHE = "menage-v14";
 const SHELL = [
   "/",
   "/offline.html",

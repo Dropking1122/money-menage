@@ -404,3 +404,100 @@ Verifikasi (Chromium 390 & 1440):
 - Frontend: `layout.tsx` metadata manifest `/api/manifest.webmanifest`, icon `/api/icons/favicon.ico` + 192/512, apple `/api/icons/apple-touch-icon.png`. `Pwa.tsx` listener `logo-changed` membump `?v=timestamp` pada link icon & manifest. `sw.js` cache `menage-v6`, icon/badge notifikasi pakai `/api/icons/icon-192.png`.
 - Catatan Cloudflare: `/api/icons/*` di-cache 4 jam (`max-age=14400`) meski origin `no-cache`; bump `?v=` saat logo diganti melewati cache. Manifest `cf-cache-status: DYNAMIC` (`no-store`).
 - Verifikasi: upload ulang logo.jpg → 5 file ikon terbentuk (192x192, 512x512, 180x180, 512 RGBA, ICO 32x32); manifest berisi `/api/icons/*`; HTML head memuat link favicon/apple/manifest baru.
+
+## 2026-12-18 (lanjutan 9) — perbaikan temuan audit penuh
+
+- H-01: `transactions.rs` `TxRow.attachments` + subquery `json_agg` di SELECT; UI transaksi menampilkan tautan unduh lampiran (emoji diganti, `download`).
+- H-02/H-03/H-04: post_tx, bayar tagihan, alokasi goal kini lock baris (`for update`) + cek di dalam transaksi; `check_refs` di bills; cek family `owner_member_id` di goals.
+- H-05: restore backup menyertakan `attachments` (export, hapus berurutan, insert 13 tabel); `json_populate_recordset(null::{table}, $1::json)` — restore teruji via API (200) lalu data uji dibersihkan.
+- H-06: chip "Semua" dashboard pakai filter kosong; H-07: validasi recurring + isolasi error scheduler (`{e:?}`); H-08: hapus kategori dibatasi family; H-09: validasi nominal > 0 & filter input angka.
+- H-10: unggah lampiran cek magic bytes (JPEG/PNG/WEBP/PDF) — teks menyamar sebagai PNG ditolak 400; unduhan pakai `Content-Disposition: attachment` + nama ASCII aman.
+- Medium/Low: `auth.rs` rate-limit pakai `X-Real-IP` (fallback entri terakhir XFF) + cap map 4096; `categories::update` validasi name/kind + 404; systemd `ReadWritePaths` dibatasi ke `/var/www/menage-money/data`; UI Pengaturan tambah tombol Restore backup (validasi checksum + konfirmasi); hapus BellMenu/ThemeToggle ganda di Shell; `today()` frontend pakai tanggal lokal.
+- Verifikasi: `cargo test --offline` 4/4 lulus; `cargo build --release --offline` + restart aktif, `/health` ok; `pnpm build` 16 halaman sukses; nginx `/`, `/transactions/`, `/settings/`, `/api/health` 200; smoke API semua endpoint utama OK; DB kembali 19 transaksi / 1 lampiran setelah pembersihan data uji.
+
+## 2026-12-18 (lanjutan 10) — sisa temuan audit (M-02, M-10, M-08, L-11, L-14, L-02/03/07/09, M-03, M-05, M-06, M-12, L-04, L-16)
+
+- **M-02** `transactions.rs`: transaksi `reversal` kini memakai `transaction_date` & `entry_date` ledger transaksi asal (bukan `current_date`); `reports.rs` summary/cash_flow/grouped/members menghitung `status in ('posted','reversed')` + transaksi `reversal` bertanda negatif sesuai tipe asal lewat join `t.reversal_of`. Teruji: reversal tgl 2026-11-15, ledger sama, summary November expense = 0 (netral).
+- **M-10** migrasi `0005_recurring_anchor.sql` (`anchor_day` + backfill), `recurring.rs` simpan anchor saat create/update, `advance(date, freq, interval, anchor)` bulanan/tahunan clamp ke akhir bulan target tanpa kehilangan tanggal asli. Teruji: anchor 31 → 28 Feb → 31 Mar → 30 Apr → 31 Mei.
+- **M-08** `backups.rs`: dump & restore menyertakan `activity_logs`; refactor `build_backup_file()`; `restore` membuat **safety backup** sinkron sebelum menimpa data dan mengembalikan `safety_backup_id` (gagal safety backup = restore batal). Teruji via API: restore 200, safety status completed, dump 16 tabel (termasuk activity_logs).
+- **L-11** `auth.rs`: email tak dikenal tetap menjalankan verifikasi Argon2 terhadap dummy hash (OnceLock) agar waktu respons setara. Teruji: login email asing → 401.
+- **L-14** frequency `custom` didukung eksplisit (tiap `interval_count` hari), UI recurring menambah opsi "Custom (tiap N hari)" + input interval. Teruji: custom/3 next 17→20 Des.
+- **L-02** `Modal.tsx`: focus trap Tab/Shift+Tab, simpan & kembalikan fokus ke pemicu saat tutup.
+- **L-03** `Shell.tsx` `useLoad`: penjaga urutan (`seq`) membuang respons usang saat filter/deps berubah cepat.
+- **L-07** nginx `try_files $uri $uri/ $uri/index.html =404;` (live + `deploy/app.revaldi.cv.conf`); URL tak dikenal → 404 (teruji `/tidak-ada` 404). Cache SW `menage-v7`.
+- **L-09** `download_attachment`: sanitasi ASCII + `filename*=UTF-8''` (percent-encode RFC 5987).
+- **M-03** tambah `chrono-tz` + modul `src/tz.rs` (`family_tz`, `today`); default tanggal transaksi/edit, bayar tagihan, opening adjustment wallet, default rentang laporan, scheduler recurring (per family) & pengingat push memakai `families.timezone`. Teruji: set `Pacific/Kiritimati` → default end laporan 2026-12-19, kembali `Asia/Jakarta` normal. Frontend `money()` memakai currency family dari `/auth/me` (`setCurrency`).
+- **M-05** `ledger::check_free_balance` (lock wallet + hitung saldo - alokasi goal aktif): pengeluaran posted melebihi free balance ditolak 409; dipakai di create transaksi dan bayar tagihan. Teruji: expense 999.999.999 → 409 dengan free balance.
+- **M-06** logo upload: magic bytes `image::guess_format` (bukan MIME klien), decode dengan `image::Limits` (max 8000x8000/64MB), `render_icons` error ditolak 400 dan logo tidak ditulis; lampiran magic bytes sudah dari lanjutan 9.
+- **M-12** log activity untuk `backup.download` dan `export.download`.
+- **L-04** label tipe/status transaksi diterjemahkan (Pemasukan/Pengeluaran/Transfer/Penyesuaian/Pembatalan, Tercatat/Draft/Dibatalkan); reset halaman saat filter berubah sudah ada; reverse pakai modal konfirmasi; race pencarian ditangani penjaga `useLoad`.
+- **L-16** tombol Cetak di halaman Laporan; currency dinamis di `lib/api.ts` + `Shell.tsx`.
+- **Verifikasi**: `cargo build --release` sukses (deps `chrono-tz`), `cargo test --offline` 4/4 lulus, service aktif `/health` ok; `pnpm build` 16/16 halaman; nginx `/`, `/transactions/`, `/reports/`, `/settings/`, `/login/` 200, `/tidak-ada` 404; data uji dibersihkan (tx 19, recurring 2, att 1, backup_records 0).
+- **Sisa/belum**: L-06 test API/DB/E2E + CI belum; L-12 keterbatasan PDF exporter (ASCII/115 char, tanpa wrap/Unicode map) terdokumentasi belum diperbaiki; L-05 dead code ringan (`uploadProof` masih dipakai untuk unggah bukti); M-12 logging belum mencakup semua mutasi master (wallet/member/bill/recurring/category/goal update); M-08 migrasi format backup versi lama belum ada (masih versi 1); M-05 aturan penolakan pengeluaran perlu diinformasikan ke pengguna (bisa mengganggu jika dana teralokasi goal).
+
+## 2026-12-19 (lanjutan 11) — M-12 tuntas, L-12 PDF, L-06 test & CI
+
+- **M-12** audit log ditambah untuk semua mutasi master yang tersisa: `category.create/update/archive/delete`, `bill.update`, `bill.delete`, `recurring.create`, `recurring.update`, `goal.update`, `wallet.update`, `member.delete` (`activity::log` di handler masing-masing). Sebelumnya sudah: wallet create/archive, member create/update/archive, family/settings/logo, bill create/pay, transaction create/post/reverse/replace, goal create/allocate/release, backup create/download/restore, export create/download.
+- **L-12** `exporters.rs::write_pdf`: `pdf_escape` mengubah karakter non-ASCII jadi `?`/tanda baca ASCII (em-dash, kutip keriting, ellipsis), baris panjang di-wrap (`wrap_line`, max 110 char) baik header maupun isi, plus page-break di baris hasil wrap; ditambah unit test `pdf_ascii_and_wrap`.
+- **L-06** tambah 4 unit test baru: `recurring::tests` (monthly anchor 31→28→31→30, yearly leap, custom 3 hari, weekly 2 minggu, daily 5 hari) dan `exporters::tests::pdf_ascii_and_wrap`; total **8/8 test lulus**. Tambah `.github/workflows/ci.yml` (backend `cargo build --locked` + `cargo test --locked`, frontend pnpm build) dan `scripts/smoke-api.sh` (health, unknown login 401, login admin, CSRF, /auth/me, create+get transaksi `smoke-api`, cleanup via `menage.restore`). Smoke dijalankan live → `OK smoke-api`; data uji/log dibersihkan (tx 19, logs 110).
+- **M-08** catatan: pemulihan `families` (name/currency/timezone/settings) sudah ada di restore; migrator format backup versi lama tetap belum dibuat (format saat ini v1) — terdokumentasi sebagai batasan.
+- **Verifikasi**: `cargo build --release --offline` sukses; `cargo test --offline` 8/8 lulus; service restart aktif `/health` ok; `scripts/smoke-api.sh` lulus.
+
+## 2026-12-19 (lanjutan 12) — M-08 migrator & L-05 dead code
+
+- **M-08** `backups.rs`: konstanta `OLDEST_SUPPORTED_VERSION` + `BACKUP_TABLES`, fungsi `migrate_backup(data, from)` (validasi rentang versi, ruang migrasi bertahap, padding tabel yang tidak ada di backup lama dengan array kosong), dipanggil di `restore` setelah checksum ok & sebelum safety backup; `validate` dan `restore` menerima versi dalam rentang didukung dan menolak versi asing dengan pesan jelas. Unit test: `migration_pads_missing_tables`, `migration_rejects_unknown_versions`.
+- **L-05** hapus dead code: `members::money`, `ledger::EQUITY_OPENING`, `ledger::wallet_balance`, `ledger::free_balance`, import `Query` tak terpakai, `mut` berlebih di `exporters.rs`; bersihkan import `Decimal`/`PgPool`. Build tanpa warning.
+- **Verifikasi**: `cargo build --release --offline` sukses 0 warning; `cargo test --offline` **10/10 lulus**; service restart `/health` ok; `scripts/smoke-api.sh` → `OK smoke-api`; DB bersih (tx 19, logs 110).
+
+## 2026-12-19 (lanjutan 13) — card anggota tanpa data ganda
+
+- `frontend/app/page.tsx`: hapus 3 baris `Masuk / Keluar / Selisih` di card saldo pribadi anggota karena nominal sudah terwakili di rincian dompet (dan legenda arus kas tetap ada di grafik). Data lain (Tersedia, dompet, target, jumlah catatan) dipertahankan; tidak ada data lain yang sama/double.
+- `frontend/public/sw.js`: cache `menage-v8` agar aset baru terambil.
+- Verifikasi: `pnpm build` sukses 16/16 + export 2/2.
+
+## 2026-12-19 (lanjutan 14) — card anggota ringkas + skeleton loading
+
+- `frontend/app/page.tsx`: hapus seksi "Dompet milik ..." dan placeholder "Dompet pribadi" dari card anggota (nominalnya sama dengan saldo utama); target (`Target {nama}` dengan allocated/target) tetap ditampilkan sebagai isi utama card. Data non-target yang sama tidak lagi tampil ganda.
+- Skeleton loading dashboard: `.sk` shimmer di `app/globals.css` (varian `.sk-hero/.sk-big/.sk-line/.sk-val/.sk-chart/.sk-tall/.sk-row`), dipakai saat data awal belum ada: hero keluarga, slide anggota (satu slide skeleton saat `people === null`), tile Uang masuk/keluar/Sisa, daftar tagihan, grafik arus kas, donut/bars kategori, daftar tabungan. Menghormati `prefers-reduced-motion`.
+- `frontend/public/sw.js`: cache `menage-v9`.
+- Verifikasi: `pnpm build` sukses 16/16 + export 2/2; CSS shimmer ada di bundle; string "Dompet milik" hilang dari chunk homepage.
+
+## 2026-12-19 (lanjutan 15) — hapus quick menu duplikat
+
+- `frontend/app/page.tsx`: hapus blok `.quick.grid` (Catat cepat, Riwayat, Dompet) karena sudah ada di bottom nav/FAB; bersihkan import ikon tak terpakai (`ArrowRight`, `Plus`, `Wallet`). CSS `.quick-card` dibiarkan (tidak mengganggu).
+- `frontend/public/sw.js`: cache `menage-v10`.
+- Verifikasi: `pnpm build` sukses 16/16 + export 2/2.
+
+## 2026-12-19 (lanjutan 16) — modal tidak tertutup keyboard & fokus tidak loncat
+
+- **Penyebab fokus mengulang**: `components/Modal.tsx` effect bergantung pada `onClose` (inline arrow baru tiap render) → tiap ketikan effect cleanup+rerun, body overflow di-restore lalu autofocus memilih field pertama lagi (harus klik ulang tiap field). Fix: `closeRef` untuk onClose, deps effect `[open]` saja; autofocus hanya untuk pointer halus (desktop), layar sentuh tidak dipaksa fokus.
+- **Keyboard menutupi card**: `app/layout.tsx` `viewport.interactiveWidget = "resizes-content"`; `.modal-layer` pakai `height: 100dvh` dan disinkronkan ke `window.visualViewport` (height + offsetTop, event resize/scroll) sehingga bottom-sheet tetap di area terlihat; `.modal` mobile `max-height: 100%`; `focusin` pada field memanggil `scrollIntoView({block:"center"})`; tambah `overscroll-behavior: contain`.
+- `frontend/public/sw.js`: cache `menage-v11`.
+- Verifikasi: `pnpm build` sukses 16/16 + export 2/2; meta viewport `interactive-widget=resizes-content` ada di `out/index.html`.
+
+## 2026-12-19 (lanjutan 17) — alokasi target lewat card + grafik
+
+- **Bug**: semua card target merender input alokasi yang sama (`alloc.goal_id`, `alloc.wallet_id`, `alloc.amount`), jadi mengetik jumlah di satu card mengisi semua card. Sekarang state alokasi hanya ada di modal milik satu target (`sel`).
+- `frontend/app/goals/page.tsx` dirombak: target tampil sebagai card yang bisa diketuk; klik card membuka modal "Atur alokasi · <nama>" berisi progres, pilih dompet sumber (dengan saldo), input jumlah, tombol Alokasikan, riwayat alokasi + Rilis, Ubah target, Tandai selesai. Input goal_id dihapus.
+- Grafik ditambah di atas daftar: Donut "Alokasi per target" dan Bars "Progres target" (persen per target) + total teralokasi/target.
+- `app/globals.css`: style `.goal-card` (full-width button, hover/focus).
+- Cara alokasi: `POST /goals/:id/allocate {wallet_id, amount}`; saldo dompet berkurang ke dana terkunci (bukan pengeluaran), rilis via `POST /goals/:id/allocations/:allocId/release`.
+- `frontend/public/sw.js`: `menage-v12`; verifikasi `pnpm build` sukses 16/16 + export 2/2.
+
+## 2026-12-19 (lanjutan 18) — rapikan target: chart tunggal + modal alokasi
+
+- `frontend/app/goals/page.tsx`: hapus card "Progres target" (Bars) karena progres sudah ada di tiap card target; sisakan satu card grafik full-width "Alokasi per target" (Donut) + hint total teralokasi/target. Hapus import `Bars`. Status card diterjemahkan (aktif/selesai), hint card ikut status.
+- Modal alokasi dirapikan: layout `.alloc-form` (grid 1 kolom) berisi kotak progres, field Dompet sumber, field Jumlah alokasi, tombol Alokasikan full-width, riwayat alokasi berupa baris berbingkai (nama dompet + status, nominal, tombol Rilis), lalu aksi sekunder (Ubah target / Tandai selesai) stack di mobile.
+- Form target lain: `.row` tombol jadi `row wide` agar aksi span penuh; CSS `.alloc-*` ditambah di `globals.css`.
+- `frontend/public/sw.js`: `menage-v13`; verifikasi `pnpm build` sukses 16/16 + export 2/2.
+
+
+## 2026-12-19 (lanjutan 19) — alokasi target pindah dana sungguhan (saldo dompet turun, total aset tetap)
+
+- **Semantik baru**: alokasi = perpindahan dana dompet → akun aset target. `POST /goals/:id/allocate` kini membuat transaksi `allocation` + 2 jurnal (kredit dompet, debit `Target: <nama>`), saldo dompet turun, total aset keluarga tetap, dana target tidak bisa dibelanjakan. Rilis membuat transaksi `allocation_release` + jurnal balik. Riwayat terbaca di detail dompet & halaman transaksi (label "Alokasi target"/"Rilis alokasi", nominal −/+), tidak dihitung pemasukan/pengeluaran/arus kas.
+- **Migrasi `backend/migrations/0006_goal_accounts.sql`**: kolom `ledger_accounts.goal_id`, `goal_allocations.transaction_id`, constraint `transactions_transaction_type_check` + `allocation`/`allocation_release`; backfill alokasi aktif lama jadi akun target + transaksi + jurnal.
+- `backend/src/ledger.rs`: `goal_account`, `post_allocation`, `post_allocation_release`; `check_free_balance` cukup saldo dompet (dana target sudah keluar dari dompet), pesan jadi `expense exceeds free balance (<free>)`.
+- `backend/src/api/goals.rs`: allocate/release tervalidasi dalam satu DB tx (lock goal + dompet), `transaction_id` ditautkan. `transactions.rs`: transaksi allocation tidak bisa di-reverse/replace lewat endpoint umum.
+- `backend/src/api/reports.rs` + `wallets.rs` + `exports.rs` + `backups.rs`: total aset = saldo dompet + akun target (filter wallet/member tetap jalan), `free_balance` dompet = saldo dompet, jumlah transaksi anggota tidak menghitung alokasi, urutan hapus restore backup disesuaikan FK `goal_id`.
+- Frontend: label/tipe/nominal alokasi di `app/transactions/page.tsx` dan `app/page.tsx`; tombol Ubah/Reversal disembunyikan untuk transaksi alokasi; kolom "Tersedia" duplikat di `app/wallets/page.tsx` diganti ringkasan "dialokasikan"; hint halaman target diperbarui. `sw.js` → `menage-v14`.
+- Verifikasi: `cargo build --release` ok, `cargo test --offline` 10/10 lulus, `pnpm build` ok, smoke `OK smoke-api`, ledger imbalance 0 (40 entri), migrasi 6 + backfill 1 alokasi aktif. Uji API: alokasi 1000 → `total_assets` tetap 5.304.855, `allocated` 400.000→401.000→400.000, `free_balance` 4.904.855→4.903.855→4.904.855; alokasi & pengeluaran melebihi saldo dompet ditolak 409. Data uji sementara dihapus.

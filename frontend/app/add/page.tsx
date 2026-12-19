@@ -42,7 +42,9 @@ export default function AddPage() {
     setErr("");
     const w = wallet || wallets?.[0]?.id;
     if (!w) return setErr("Pilih dompet dulu.");
-    if (!(Number(amount) > 0)) return setErr("Jumlah harus lebih dari nol.");
+    const num = Number(amount);
+    if (!amount.trim() || !Number.isFinite(num) || num === 0) return setErr("Jumlah tidak boleh nol.");
+    if (type !== "adjustment" && num < 0) return setErr("Jumlah harus lebih dari nol.");
     if (type === "transfer" && !dest) return setErr("Pilih dompet tujuan.");
     setBusy(true);
     try {
@@ -55,6 +57,7 @@ export default function AddPage() {
         status,
       };
       if (type === "transfer") payload.transfer_wallet_id = dest;
+      if (type === "adjustment" && num < 0) payload.amount = String(num);
       else {
         if (category) payload.category_id = category;
         if (member) payload.member_id = member;
@@ -76,6 +79,7 @@ export default function AddPage() {
             ["expense", "Pengeluaran"],
             ["income", "Pemasukan"],
             ["transfer", "Transfer"],
+            ["adjustment", "Penyesuaian"],
           ].map(([k, l]) => (
             <button
               key={k}
@@ -92,7 +96,7 @@ export default function AddPage() {
           inputMode="numeric"
           autoFocus
           value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+          onChange={(e) => setAmount(e.target.value.replace(type === "adjustment" ? /[^0-9.-]/g : /[^0-9.]/g, ""))}
           placeholder="0"
           style={{ fontSize: 26, fontWeight: 700, padding: "12px 14px", letterSpacing: "-.5px" }}
         />

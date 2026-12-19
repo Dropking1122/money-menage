@@ -70,6 +70,7 @@ export default function ReportsPage() {
         {PRESETS.map((p) => (
           <button key={p.id} className={"chip" + (preset === p.id ? " on" : "")} onClick={() => applyPreset(p.id)}>{p.label}</button>
         ))}
+        <button className="chip" onClick={() => window.print()}>Cetak</button>
         <button className={"chip" + (showFilter ? " on" : "")} onClick={() => setShowFilter(!showFilter)}>
           <Filter /> Filter{activeFilters ? ` (${activeFilters})` : ""}
         </button>

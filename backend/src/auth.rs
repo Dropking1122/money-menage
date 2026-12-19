@@ -148,6 +148,9 @@ async fn create_session(
 pub fn rate_limited(state: &AppState, key: &str, max: u32) -> bool {
     let mut guard = state.login_guard.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
+    if guard.len() > 4096 {
+        guard.retain(|_, (_, t)| now.duration_since(*t).as_secs() <= 60);
+    }
     let entry = guard.entry(key.to_string()).or_insert((0, now));
     if now.duration_since(entry.1).as_secs() > 60 {
         *entry = (1, now);
@@ -170,23 +173,45 @@ pub async fn login(
     Json(input): Json<LoginInput>,
 ) -> AppResult<Response> {
     let ip = headers
-        .get("x-forwarded-for")
+        .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit(',').next())
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+        })
         .unwrap_or("local")
         .to_string();
-    if rate_limited(&state, &format!("{}:{}", ip, input.email), 10) {
+    if rate_limited(&state, &format!("{}:{}", ip, input.email.trim().to_lowercase()), 10) {
         return Ok((StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":"too many attempts"}))).into_response());
     }
     if input.email.trim().is_empty() || input.password.is_empty() {
         return Err(AppError::BadRequest("email and password required".into()));
     }
     let row: Option<(uuid::Uuid, String, uuid::Uuid)> = sqlx::query_as(
-        "select u.id, u.password_hash, (select id from families limit 1) from users u where lower(u.email) = lower($1)",
+        "select u.id, u.password_hash,
+                coalesce((select s.family_id from sessions s where s.user_id = u.id order by s.created_at desc limit 1),
+                         (select id from families order by created_at limit 1))
+         from users u where lower(u.email) = lower($1)",
     )
     .bind(input.email.trim())
     .fetch_optional(&state.pool)
     .await?;
-    let (user_id, hash, family_id) = row.ok_or(AppError::Unauthorized)?;
+    let (user_id, hash, family_id) = match row {
+        Some(v) => v,
+        None => {
+            // Samakan biaya Argon2 agar waktu respons tidak membocorkan apakah email terdaftar.
+            static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let hash = DUMMY.get_or_init(|| hash_password(&random_token()).unwrap_or_default());
+            let _ = verify_password(&input.password, hash);
+            return Err(AppError::Unauthorized);
+        }
+    };
     if !verify_password(&input.password, &hash) {
         return Err(AppError::Unauthorized);
     }

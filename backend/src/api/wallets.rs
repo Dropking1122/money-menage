@@ -36,9 +36,7 @@ const WALLET_SELECT: &str = "select w.id, w.name, w.type, w.owner_member_id, m.n
         coalesce((select sum(ga.amount) from goal_allocations ga
                   where ga.wallet_id = w.id and ga.status = 'active'), 0) as allocated,
         coalesce((select sum(e.debit - e.credit) from ledger_entries e
-                  join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0)
-        - coalesce((select sum(ga.amount) from goal_allocations ga
-                  where ga.wallet_id = w.id and ga.status = 'active'), 0) as free_balance,
+                  join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0) as free_balance,
         w.created_at
      from wallets w left join family_members m on m.id = w.owner_member_id";
 
@@ -127,7 +125,7 @@ pub async fn create(
                 None,
                 None,
                 opening,
-                chrono::Utc::now().date_naive(),
+                crate::tz::today(&state.pool, user.family_id).await,
             )
             .await?;
         }
@@ -179,6 +177,7 @@ pub async fn update(
     .bind(user.family_id)
     .execute(&state.pool)
     .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "wallet.update", "wallet", Some(id), json!({})).await;
     get(State(state), user, Path(id)).await
 }
 

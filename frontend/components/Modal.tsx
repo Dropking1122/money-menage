@@ -18,29 +18,79 @@ export function Modal({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  // simpan onClose di ref supaya effect tidak jalan ulang tiap ketikan (fokus tidak loncat)
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !ref.current) return;
+      const nodes = ref.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !ref.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !ref.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // ikuti visual viewport supaya sheet tetap di atas keyboard (iOS/Android)
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      const layer = layerRef.current;
+      if (!layer || !vv) return;
+      layer.style.height = vv.height + "px";
+      layer.style.top = vv.offsetTop + "px";
+    };
+    syncViewport();
+    vv?.addEventListener("resize", syncViewport);
+    vv?.addEventListener("scroll", syncViewport);
+    // saat field fokus, gulir ke tengah area yang terlihat
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || !ref.current?.contains(el)) return;
+      if (!el.matches("input, select, textarea")) return;
+      setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 180);
+    };
+    ref.current?.addEventListener("focusin", onFocusIn);
     const t = setTimeout(() => {
-      const el = ref.current?.querySelector<HTMLElement>(
+      const modal = ref.current;
+      if (!modal) return;
+      // hanya autofocus di desktop; di layar sentuh biarkan pengguna memilih field
+      if (window.matchMedia("(pointer: coarse)").matches) return;
+      const el = modal.querySelector<HTMLElement>(
         "input:not([type=hidden]):not([type=date]), select, textarea"
       );
       el?.focus({ preventScroll: true });
-    }, 80);
+    }, 120);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
+      vv?.removeEventListener("resize", syncViewport);
+      vv?.removeEventListener("scroll", syncViewport);
+      ref.current?.removeEventListener("focusin", onFocusIn);
       clearTimeout(t);
+      prevFocus?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="modal-layer">
+    <div className="modal-layer" ref={layerRef} style={{ position: "fixed" }}>
       <div className="modal-back" onClick={onClose} />
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="modal-head">

@@ -115,7 +115,43 @@ pub fn write_xlsx(path: &str, tables: &[Table]) -> AppResult<()> {
 }
 
 fn pdf_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '(' => out.push_str("\\("),
+            ')' => out.push_str("\\)"),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201c}' | '\u{201d}' => out.push('"'),
+            '\u{2013}' | '\u{2014}' => out.push('-'),
+            '\u{2026}' => out.push_str("..."),
+            c if c.is_ascii() && !c.is_control() => out.push(c),
+            _ => out.push('?'),
+        }
+    }
+    out
+}
+
+/// Pecah teks menjadi baris maksimal `max` karakter (aman ASCII setelah escape).
+fn wrap_line(s: &str, max: usize) -> Vec<String> {
+    if s.chars().count() <= max {
+        return vec![s.to_string()];
+    }
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    for word in s.split_whitespace() {
+        if !cur.is_empty() && cur.chars().count() + 1 + word.chars().count() > max {
+            lines.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.extend(word.chars().take(max));
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
 
 /// Minimal, dependency-free PDF writer: Helvetica text lines with pagination.
@@ -129,7 +165,7 @@ pub fn write_pdf(path: &str, title: &str, subtitle: &str, tables: &[Table]) -> A
     let mut content = String::new();
     let mut y = H - M;
 
-    let mut new_page = |content: &mut String, pages: &mut Vec<String>| {
+    let new_page = |content: &mut String, pages: &mut Vec<String>| {
         if !content.is_empty() {
             pages.push(std::mem::take(content));
         }
@@ -137,7 +173,7 @@ pub fn write_pdf(path: &str, title: &str, subtitle: &str, tables: &[Table]) -> A
     };
     new_page(&mut content, &mut pages);
     // header of first page
-    let mut raw = |s: &str, size: f32, y: &mut f32, content: &mut String| {
+    let raw = |s: &str, size: f32, y: &mut f32, content: &mut String| {
         content.push_str(&format!(
             "/F1 {size} Tf 1 0 0 1 {:.1} {:.1} Tm ({}) Tj\n",
             M,
@@ -160,11 +196,10 @@ pub fn write_pdf(path: &str, title: &str, subtitle: &str, tables: &[Table]) -> A
         }
         raw(&table.title, 11.0, &mut y, &mut content);
         y -= 2.0;
-        let mut header_line = table.headers.join("  |  ");
-        if header_line.len() > 110 {
-            header_line.truncate(110);
+        let header_line = table.headers.join("  |  ");
+        for part in wrap_line(&header_line, 110) {
+            raw(&part, 8.5, &mut y, &mut content);
         }
-        raw(&header_line, 8.5, &mut y, &mut content);
         for row in &table.rows {
             if y < M + 20.0 {
                 content.push_str("ET\n");
@@ -180,8 +215,15 @@ pub fn write_pdf(path: &str, title: &str, subtitle: &str, tables: &[Table]) -> A
                 })
                 .collect::<Vec<_>>()
                 .join("  |  ");
-            let line: String = line.chars().take(115).collect();
-            raw(&line, 8.0, &mut y, &mut content);
+            for part in wrap_line(&line, 110) {
+                if y < M + 12.0 {
+                    content.push_str("ET\n");
+                    pages.push(std::mem::take(&mut content));
+                    content.push_str("BT\n");
+                    y = H - M;
+                }
+                raw(&part, 8.0, &mut y, &mut content);
+            }
         }
         if let Some((label, value)) = &table.total {
             raw(&format!("{label}: {value:.2}"), 9.0, &mut y, &mut content);
@@ -246,5 +288,16 @@ mod tests {
         assert_eq!(csv_safe("makan, minum"), "\"makan, minum\"");
         assert_eq!(csv_safe("kata \"kutip\""), "\"kata \"\"kutip\"\"\"");
         assert_eq!(csv_safe("biasa"), "biasa");
+    }
+
+    #[test]
+    fn pdf_ascii_and_wrap() {
+        use super::{pdf_escape, wrap_line};
+        assert_eq!(pdf_escape("Rp — “kopi” 🚀"), "Rp - \"kopi\" ?");
+        assert_eq!(pdf_escape("a(b)\\"), "a\\(b\\)\\\\");
+        let long = "kata ".repeat(40);
+        let lines = wrap_line(&long, 30);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|l| l.chars().count() <= 30));
     }
 }

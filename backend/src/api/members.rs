@@ -1,7 +1,6 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -167,9 +166,7 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     if affected == 0 {
         return Err(AppError::NotFound("member not found".into()));
     }
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "member.delete", "family_member", Some(id), json!({})).await;
     Ok(Json(json!({"ok": true})))
 }
 
-pub fn money(v: Decimal) -> String {
-    v.round_dp(2).to_string()
-}

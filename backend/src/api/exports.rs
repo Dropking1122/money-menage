@@ -1,4 +1,4 @@
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use axum::http::header;
@@ -100,7 +100,6 @@ async fn wallets_table(pool: &sqlx::PgPool, family_id: Uuid) -> AppResult<Table>
             coalesce((select sum(e.debit - e.credit) from ledger_entries e join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0),
             coalesce((select sum(ga.amount) from goal_allocations ga where ga.wallet_id = w.id and ga.status = 'active'), 0),
             coalesce((select sum(e.debit - e.credit) from ledger_entries e join ledger_accounts a on a.id = e.account_id where a.wallet_id = w.id), 0)
-            - coalesce((select sum(ga.amount) from goal_allocations ga where ga.wallet_id = w.id and ga.status = 'active'), 0)
          from wallets w left join family_members m on m.id = w.owner_member_id
          where w.family_id = $1 order by w.name",
     )
@@ -374,6 +373,7 @@ pub async fn download(State(state): State<AppState>, user: AuthUser, Path(id): P
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| AppError::NotFound("export file expired or missing".into()))?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "export.download", "export", Some(id), json!({"format": format})).await;
     let mime = match format.as_str() {
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "pdf" => "application/pdf",

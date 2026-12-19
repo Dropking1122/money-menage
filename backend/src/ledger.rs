@@ -1,10 +1,9 @@
 use rust_decimal::Decimal;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 
-pub const EQUITY_OPENING: &str = "EQ-OPENING";
 pub const EQUITY_ADJUST: &str = "EQ-ADJUST";
 pub const INCOME_GENERAL: &str = "INC-GENERAL";
 pub const EXPENSE_GENERAL: &str = "EXP-GENERAL";
@@ -101,6 +100,103 @@ async fn insert_entry(
     Ok(())
 }
 
+/// Akun aset milik target: saldo dipakai untuk earmark dana goal.
+pub async fn goal_account(
+    conn: &mut PgConnection,
+    family_id: Uuid,
+    goal_id: Uuid,
+    name: &str,
+) -> AppResult<Uuid> {
+    let code = format!("GOAL-{goal_id}");
+    let acct = format!("Target: {name}");
+    let id: Uuid = sqlx::query_scalar(
+        "insert into ledger_accounts (family_id, code, name, account_type, goal_id)
+         values ($1,$2,$3,'asset',$4)
+         on conflict (family_id, code) do update set name = excluded.name
+         returning id",
+    )
+    .bind(family_id)
+    .bind(&code)
+    .bind(&acct)
+    .bind(goal_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| AppError::Internal(format!("ledger account {code}: {e}")))?;
+    Ok(id)
+}
+
+/// Pindahkan dana dompet → akun target (kredit dompet, debit target).
+pub async fn post_allocation(
+    conn: &mut PgConnection,
+    family_id: Uuid,
+    transaction_id: Uuid,
+    wallet_id: Uuid,
+    goal_id: Uuid,
+    goal_name: &str,
+    amount: Decimal,
+    date: chrono::NaiveDate,
+) -> AppResult<()> {
+    let zero = Decimal::ZERO;
+    let wallet = wallet_account(conn, family_id, wallet_id).await?;
+    let goal = goal_account(conn, family_id, goal_id, goal_name).await?;
+    insert_entry(conn, family_id, transaction_id, goal, amount, zero, date).await?;
+    insert_entry(conn, family_id, transaction_id, wallet, zero, amount, date).await?;
+    Ok(())
+}
+
+/// Kembalikan dana target → dompet (rilis alokasi).
+pub async fn post_allocation_release(
+    conn: &mut PgConnection,
+    family_id: Uuid,
+    transaction_id: Uuid,
+    wallet_id: Uuid,
+    goal_id: Uuid,
+    goal_name: &str,
+    amount: Decimal,
+    date: chrono::NaiveDate,
+) -> AppResult<()> {
+    let zero = Decimal::ZERO;
+    let wallet = wallet_account(conn, family_id, wallet_id).await?;
+    let goal = goal_account(conn, family_id, goal_id, goal_name).await?;
+    insert_entry(conn, family_id, transaction_id, wallet, amount, zero, date).await?;
+    insert_entry(conn, family_id, transaction_id, goal, zero, amount, date).await?;
+    Ok(())
+}
+
+/// Tolak pengeluaran yang melebihi saldo dompet (dana target sudah keluar dari dompet).
+pub async fn check_free_balance(
+    conn: &mut PgConnection,
+    family_id: Uuid,
+    wallet_id: Uuid,
+    amount: Decimal,
+) -> AppResult<()> {
+    let wallet: Option<Uuid> = sqlx::query_scalar(
+        "select id from wallets where id = $1 and family_id = $2 for update",
+    )
+    .bind(wallet_id)
+    .bind(family_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if wallet.is_none() {
+        return Err(AppError::BadRequest("wallet not found".into()));
+    }
+    let free: Decimal = sqlx::query_scalar(
+        "select coalesce((select sum(e.debit - e.credit) from ledger_entries e
+                            join ledger_accounts a on a.id = e.account_id
+                           where e.family_id = $1 and a.wallet_id = $2), 0)",
+    )
+    .bind(family_id)
+    .bind(wallet_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if amount > free {
+        return Err(AppError::Conflict(format!(
+            "expense exceeds free balance ({free})"
+        )));
+    }
+    Ok(())
+}
+
 /// Writes balanced double-entry rows for a posted transaction.
 pub async fn post(
     conn: &mut PgConnection,
@@ -153,30 +249,4 @@ pub async fn post(
         other => return Err(AppError::BadRequest(format!("unsupported transaction type: {other}"))),
     }
     Ok(())
-}
-
-pub async fn wallet_balance(pool: &PgPool, family_id: Uuid, wallet_id: Uuid) -> AppResult<Decimal> {
-    let balance: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(e.debit - e.credit), 0)
-         from ledger_entries e
-         join ledger_accounts a on a.id = e.account_id
-         where e.family_id = $1 and a.wallet_id = $2",
-    )
-    .bind(family_id)
-    .bind(wallet_id)
-    .fetch_one(pool)
-    .await?;
-    Ok(balance)
-}
-
-pub async fn free_balance(pool: &PgPool, family_id: Uuid, wallet_id: Uuid) -> AppResult<Decimal> {
-    let balance = wallet_balance(pool, family_id, wallet_id).await?;
-    let allocated: Decimal = sqlx::query_scalar(
-        "select coalesce(sum(amount),0) from goal_allocations where wallet_id = $1 and family_id = $2 and status = 'active'",
-    )
-    .bind(wallet_id)
-    .bind(family_id)
-    .fetch_one(pool)
-    .await?;
-    Ok(balance - allocated)
 }

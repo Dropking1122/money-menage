@@ -13,6 +13,7 @@ mod db;
 mod error;
 mod exporters;
 mod ledger;
+mod tz;
 
 use auth::AppState;
 
@@ -46,6 +47,7 @@ pub async fn run() {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
                 api::exports::cleanup(&state).await;
+                api::backups::cleanup(&state).await;
             }
         })
     };
@@ -54,7 +56,7 @@ pub async fn run() {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                match api::recurring::run_due(&pool).await {
+                match api::recurring::run_due(&pool, None).await {
                     Ok(n) if n > 0 => tracing::info!("recurring: posted {n}"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("recurring run failed: {:?}", e),

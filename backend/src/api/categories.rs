@@ -56,6 +56,7 @@ pub async fn create(
     .bind(&input.kind)
     .fetch_one(&state.pool)
     .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "category.create", "transaction_category", Some(row.id), json!({})).await;
     Ok(Json(row))
 }
 
@@ -65,22 +66,21 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<CategoryInput>,
 ) -> AppResult<Json<Category>> {
-    sqlx::query(
-        "update transaction_categories set name = $1, kind = $2 where id = $3 and family_id = $4",
+    if input.name.trim().is_empty() || !matches!(input.kind.as_str(), "income" | "expense") {
+        return Err(AppError::BadRequest("name and kind (income|expense) required".into()));
+    }
+    let row = sqlx::query_as::<_, Category>(
+        "update transaction_categories set name = $1, kind = $2 where id = $3 and family_id = $4
+         returning id, name, kind, is_active",
     )
     .bind(input.name.trim())
     .bind(&input.kind)
     .bind(id)
     .bind(user.family_id)
-    .execute(&state.pool)
-    .await?;
-    let row = sqlx::query_as::<_, Category>(
-        "select id, name, kind, is_active from transaction_categories where id = $1 and family_id = $2",
-    )
-    .bind(id)
-    .bind(user.family_id)
-    .fetch_one(&state.pool)
-    .await?;
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("category not found".into()))?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "category.update", "transaction_category", Some(row.id), json!({})).await;
     Ok(Json(row))
 }
 
@@ -95,6 +95,7 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Pat
             .bind(user.family_id)
             .execute(&state.pool)
             .await?;
+        crate::activity::log(&state.pool, user.family_id, user.user_id, "category.archive", "transaction_category", Some(id), json!({})).await;
         return Ok(Json(json!({"archived": true})));
     }
     sqlx::query("delete from transaction_categories where id = $1 and family_id = $2")
@@ -102,5 +103,6 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         .bind(user.family_id)
         .execute(&state.pool)
         .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "category.delete", "transaction_category", Some(id), json!({})).await;
     Ok(Json(json!({"deleted": true})))
 }

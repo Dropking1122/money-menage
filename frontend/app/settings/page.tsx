@@ -203,6 +203,16 @@ export default function SettingsPage() {
     }, "Backup dibuat.");
   };
 
+  const restoreBackup = (b: Backup) => {
+    run(async () => {
+      const v: any = await api(`/backups/${b.id}/validate`, { method: "POST", json: {} });
+      if (!v?.checksum) throw new Error("Backup tidak bisa divalidasi.");
+      if (!window.confirm("Restore backup ini? Semua data saat ini akan DIGANTI dengan isi backup. Lanjutkan?")) return;
+      await api(`/backups/${b.id}/restore`, { method: "POST", json: { confirm: true, checksum: v.checksum } });
+      setTimeout(() => window.location.reload(), 800);
+    }, "Backup dipulihkan. Memuat ulang...");
+  };
+
   const uploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -415,7 +425,10 @@ export default function SettingsPage() {
                   <td><span className={"tag " + (b.status === "completed" ? "posted" : b.status === "failed" ? "expense" : "")}>{b.status}</span></td>
                   <td className="right">
                     {b.status === "completed" ? (
-                      <a href={`/api/backups/${b.id}/download`} target="_blank" rel="noreferrer">Unduh</a>
+                      <span className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+                        <a href={`/api/backups/${b.id}/download`} target="_blank" rel="noreferrer">Unduh</a>
+                        <button className="ghost small" onClick={() => restoreBackup(b)}>Restore</button>
+                      </span>
                     ) : null}
                   </td>
                 </tr>

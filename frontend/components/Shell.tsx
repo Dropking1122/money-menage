@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, setCurrency } from "@/lib/api";
 import { Pwa } from "./Pwa";
 import { BellMenu } from "./Bell";
 import { Chart, Grid, Home, Info, Moon, Plus, Receipt, Repeat, Settings, Sun, Swap, Target, Users, Wallet } from "./Icons";
@@ -90,8 +90,11 @@ export function Shell({
   }, []);
 
   useEffect(() => {
-    api<{ user: { email: string } }>("/auth/me")
-      .then((d) => setEmail(d.user.email))
+    api<{ user: { email: string }; family?: { currency?: string } }>("/auth/me")
+      .then((d) => {
+        setEmail(d.user.email);
+        setCurrency(d.family?.currency);
+      })
       .catch(() => {});
   }, []);
 
@@ -129,7 +132,6 @@ export function Shell({
           {email}
         </div>
         <div className="row">
-          <ThemeToggle />
           <button className="ghost small" onClick={logout}>Keluar</button>
         </div>
       </aside>
@@ -161,7 +163,6 @@ export function Shell({
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
           <div className="actions">
-            <BellMenu />
             <Link href="/add/" className="btn small">
               <Plus /> Transaksi
             </Link>
@@ -192,16 +193,29 @@ export function useLoad<T>(fn: () => Promise<T>, deps: any[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
   const reload = () => {
+    const id = ++seq.current;
     setBusy(true);
     fn()
       .then((d) => {
+        if (id !== seq.current) return; // abaikan respons usang
         setData(d);
         setErr("");
       })
-      .catch((e) => setErr(e.message || String(e)))
-      .finally(() => setBusy(false));
+      .catch((e) => {
+        if (id === seq.current) setErr(e.message || String(e));
+      })
+      .finally(() => {
+        if (id === seq.current) setBusy(false);
+      });
   };
-  useEffect(reload, deps);
+  useEffect(() => {
+    reload();
+    return () => {
+      seq.current++; // batalkan hasil permintaan sebelumnya
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
   return { data, err, busy, reload, setData };
 }

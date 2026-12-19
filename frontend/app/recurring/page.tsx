@@ -19,7 +19,7 @@ export default function RecurringPage() {
   const { data: categories } = useLoad<Category[]>(() => api("/categories"));
   const [form, setForm] = useState({
     transaction_type: "expense", amount: "", wallet_id: "", transfer_wallet_id: "", category_id: "",
-    description: "", frequency: "monthly", next_run_date: today(),
+    description: "", frequency: "monthly", interval_count: 1, next_run_date: today(),
   });
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
@@ -38,7 +38,7 @@ export default function RecurringPage() {
         category_id: form.category_id || null,
         description: form.description || null,
         frequency: form.frequency,
-        interval_count: 1,
+        interval_count: form.interval_count,
         next_run_date: form.next_run_date,
       };
       if (form.transaction_type === "transfer") payload.transfer_wallet_id = form.transfer_wallet_id;
@@ -81,6 +81,7 @@ export default function RecurringPage() {
       category_id: r.category_id || "",
       description: r.description || "",
       frequency: r.frequency,
+      interval_count: r.interval_count,
       next_run_date: r.next_run_date,
     });
   };
@@ -210,7 +211,12 @@ export default function RecurringPage() {
               <option value="weekly">Mingguan</option>
               <option value="monthly">Bulanan</option>
               <option value="yearly">Tahunan</option>
+              <option value="custom">Custom (tiap N hari)</option>
             </select>
+          </div>
+          <div>
+            <label>Interval</label>
+            <input type="number" min={1} value={form.interval_count} onChange={(e) => setForm({ ...form, interval_count: Math.max(1, Number(e.target.value) || 1) })} required />
           </div>
           <div>
             <label>Mulai tanggal</label>

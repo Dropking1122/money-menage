@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use crate::auth::{AppState, AuthUser};
 use crate::error::{AppError, AppResult};
-use crate::ledger;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Goal {
@@ -60,6 +59,7 @@ pub async fn create(
     if input.name.trim().is_empty() || input.target_amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("name and positive target_amount required".into()));
     }
+    check_member(&state.pool, user.family_id, input.owner_member_id).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into savings_goals (family_id, name, description, target_amount, target_date, owner_member_id, goal_type)
          values ($1,$2,$3,$4,$5,$6,$7) returning id",
@@ -75,6 +75,22 @@ pub async fn create(
     .await?;
     crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.create", "savings_goal", Some(id), json!({})).await;
     Ok(Json(fetch(&state.pool, user.family_id, id).await?))
+}
+
+async fn check_member(pool: &sqlx::PgPool, family_id: Uuid, member_id: Option<Uuid>) -> AppResult<()> {
+    if let Some(mid) = member_id {
+        let ok: bool = sqlx::query_scalar(
+            "select exists(select 1 from family_members where id = $1 and family_id = $2)",
+        )
+        .bind(mid)
+        .bind(family_id)
+        .fetch_one(pool)
+        .await?;
+        if !ok {
+            return Err(AppError::BadRequest("member not found".into()));
+        }
+    }
+    Ok(())
 }
 
 async fn fetch(pool: &sqlx::PgPool, family_id: Uuid, id: Uuid) -> AppResult<Goal> {
@@ -98,6 +114,10 @@ pub async fn update(
     Json(input): Json<GoalInput>,
 ) -> AppResult<Json<Goal>> {
     fetch(&state.pool, user.family_id, id).await?;
+    if input.name.trim().is_empty() || input.target_amount <= Decimal::ZERO {
+        return Err(AppError::BadRequest("name and positive target_amount required".into()));
+    }
+    check_member(&state.pool, user.family_id, input.owner_member_id).await?;
     sqlx::query(
         "update savings_goals set name = $1, description = $2, target_amount = $3, target_date = $4,
             owner_member_id = $5, goal_type = coalesce($6, goal_type),
@@ -115,6 +135,7 @@ pub async fn update(
     .bind(input.status)
     .execute(&state.pool)
     .await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.update", "savings_goal", Some(id), json!({})).await;
     Ok(Json(fetch(&state.pool, user.family_id, id).await?))
 }
 
@@ -130,29 +151,85 @@ pub async fn allocate(
     Path(id): Path<Uuid>,
     Json(input): Json<AllocInput>,
 ) -> AppResult<Json<Value>> {
-    let goal = fetch(&state.pool, user.family_id, id).await?;
-    if goal.status != "active" {
-        return Err(AppError::Conflict("goal is not active".into()));
-    }
     if input.amount <= Decimal::ZERO {
         return Err(AppError::BadRequest("amount must be positive".into()));
     }
-    let free = ledger::free_balance(&state.pool, user.family_id, input.wallet_id).await?;
+    let date = crate::tz::today(&state.pool, user.family_id).await;
+    let mut tx = state.pool.begin().await?;
+    let goal: Option<(String, String)> = sqlx::query_as(
+        "select status, name from savings_goals where id = $1 and family_id = $2 for update",
+    )
+    .bind(id)
+    .bind(user.family_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (goal_status, goal_name) = match goal {
+        None => return Err(AppError::NotFound("goal not found".into())),
+        Some((status, name)) if status == "active" => (status, name),
+        Some(_) => return Err(AppError::Conflict("goal is not active".into())),
+    };
+    let _ = goal_status;
+    // Lock dompet agar dua alokasi bersamaan tidak melewati saldo.
+    let wallet_id: Option<Uuid> =
+        sqlx::query_scalar("select id from wallets where id = $1 and family_id = $2 for update")
+            .bind(input.wallet_id)
+            .bind(user.family_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if wallet_id.is_none() {
+        return Err(AppError::BadRequest("wallet not found".into()));
+    }
+    let free: Decimal = sqlx::query_scalar(
+        "select coalesce(sum(e.debit - e.credit), 0)
+         from ledger_entries e join ledger_accounts a on a.id = e.account_id
+         where e.family_id = $1 and a.wallet_id = $2",
+    )
+    .bind(user.family_id)
+    .bind(input.wallet_id)
+    .fetch_one(&mut *tx)
+    .await?;
     if input.amount > free {
         return Err(AppError::Conflict(format!(
             "allocation exceeds free balance ({free})"
         )));
     }
+    let tx_id: Uuid = sqlx::query_scalar(
+        "insert into transactions (family_id, wallet_id, created_by, transaction_type, amount,
+            transaction_date, description, status)
+         values ($1,$2,$3,'allocation',$4,$5,$6,'posted') returning id",
+    )
+    .bind(user.family_id)
+    .bind(input.wallet_id)
+    .bind(user.user_id)
+    .bind(input.amount)
+    .bind(date)
+    .bind(format!("Alokasi ke {goal_name}"))
+    .fetch_one(&mut *tx)
+    .await?;
     let alloc_id: Uuid = sqlx::query_scalar(
-        "insert into goal_allocations (family_id, goal_id, wallet_id, amount) values ($1,$2,$3,$4) returning id",
+        "insert into goal_allocations (family_id, goal_id, wallet_id, amount, transaction_id)
+         values ($1,$2,$3,$4,$5) returning id",
     )
     .bind(user.family_id)
     .bind(id)
     .bind(input.wallet_id)
     .bind(input.amount)
-    .fetch_one(&state.pool)
+    .bind(tx_id)
+    .fetch_one(&mut *tx)
     .await?;
-    crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.allocate", "goal_allocation", Some(alloc_id), json!({"goal_id": id, "amount": input.amount.to_string()})).await;
+    crate::ledger::post_allocation(
+        &mut tx,
+        user.family_id,
+        tx_id,
+        input.wallet_id,
+        id,
+        &goal_name,
+        input.amount,
+        date,
+    )
+    .await?;
+    tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.allocate", "goal_allocation", Some(alloc_id), json!({"goal_id": id, "amount": input.amount.to_string(), "transaction_id": tx_id})).await;
     progress(State(state), user, Path(id)).await
 }
 
@@ -161,20 +238,65 @@ pub async fn release(
     user: AuthUser,
     Path((goal_id, alloc_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<Value>> {
-    let affected = sqlx::query(
+    let date = crate::tz::today(&state.pool, user.family_id).await;
+    let mut tx = state.pool.begin().await?;
+    let alloc: Option<(Uuid, Decimal, Option<Uuid>)> = sqlx::query_as(
+        "select wallet_id, amount, transaction_id from goal_allocations
+         where id = $1 and goal_id = $2 and family_id = $3 and status = 'active' for update",
+    )
+    .bind(alloc_id)
+    .bind(goal_id)
+    .bind(user.family_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (wallet_id, amount, source_tx) = match alloc {
+        Some(a) => a,
+        None => return Err(AppError::NotFound("active allocation not found".into())),
+    };
+    let goal_name: String = sqlx::query_scalar(
+        "select name from savings_goals where id = $1 and family_id = $2",
+    )
+    .bind(goal_id)
+    .bind(user.family_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
         "update goal_allocations set status = 'released', released_at = now()
          where id = $1 and goal_id = $2 and family_id = $3 and status = 'active'",
     )
     .bind(alloc_id)
     .bind(goal_id)
     .bind(user.family_id)
-    .execute(&state.pool)
-    .await?
-    .rows_affected();
-    if affected == 0 {
-        return Err(AppError::NotFound("active allocation not found".into()));
+    .execute(&mut *tx)
+    .await?;
+    if source_tx.is_some() {
+        let tx_id: Uuid = sqlx::query_scalar(
+            "insert into transactions (family_id, wallet_id, created_by, transaction_type, amount,
+                transaction_date, description, status)
+             values ($1,$2,$3,'allocation_release',$4,$5,$6,'posted') returning id",
+        )
+        .bind(user.family_id)
+        .bind(wallet_id)
+        .bind(user.user_id)
+        .bind(amount)
+        .bind(date)
+        .bind(format!("Rilis alokasi {goal_name}"))
+        .fetch_one(&mut *tx)
+        .await?;
+        crate::ledger::post_allocation_release(
+            &mut tx,
+            user.family_id,
+            tx_id,
+            wallet_id,
+            goal_id,
+            &goal_name,
+            amount,
+            date,
+        )
+        .await?;
     }
-    crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.release", "goal_allocation", Some(alloc_id), json!({})).await;
+    tx.commit().await?;
+    crate::activity::log(&state.pool, user.family_id, user.user_id, "goal.release", "goal_allocation", Some(alloc_id), json!({"goal_id": goal_id})).await;
     progress(State(state), user, Path(goal_id)).await
 }
 

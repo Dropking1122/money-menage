@@ -133,21 +133,25 @@ pub async fn upload_logo(
         .await
         .map_err(|e| AppError::BadRequest(e.to_string()))?
     {
-        let mime = field.content_type().unwrap_or("").to_string();
-        let Some((_, ext)) = LOGO_TYPES.iter().find(|(m, _)| *m == mime) else {
-            return Err(AppError::BadRequest("logo harus PNG, JPG, atau WEBP".into()));
-        };
         let data = field.bytes().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
         if data.len() > 2 * 1024 * 1024 {
             return Err(AppError::BadRequest("logo maksimal 2MB".into()));
         }
+        let ext = match image::guess_format(&data) {
+            Ok(image::ImageFormat::Png) => "png",
+            Ok(image::ImageFormat::Jpeg) => "jpg",
+            Ok(image::ImageFormat::WebP) => "webp",
+            _ => return Err(AppError::BadRequest("logo harus PNG, JPG, atau WEBP".into())),
+        };
+        render_icons(&state, &data)
+            .await
+            .map_err(|e| AppError::BadRequest(format!("gambar logo tidak valid: {e}")))?;
         for (_, e) in LOGO_TYPES {
             let _ = tokio::fs::remove_file(logo_path(&state, e)).await;
         }
         tokio::fs::write(logo_path(&state, ext), &data)
             .await
             .map_err(|e| AppError::Internal(e.to_string()))?;
-        let _ = render_icons(&state, &data).await;
         crate::activity::log(&state.pool, user.family_id, user.user_id, "family.logo", "family", Some(user.family_id), json!({})).await;
         return Ok(Json(json!({"ok": true, "ext": ext})));
     }
@@ -216,7 +220,15 @@ fn ico_from_png(png: &[u8]) -> Vec<u8> {
 }
 
 async fn render_icons(state: &AppState, data: &[u8]) -> Result<(), String> {
-    let img = image::load_from_memory(data).map_err(|e| e.to_string())?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8000);
+    limits.max_image_height = Some(8000);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| e.to_string())?;
     let dir = icons_dir(state);
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     let png = |img: DynamicImage| -> Result<Vec<u8>, String> {

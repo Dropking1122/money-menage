@@ -13,8 +13,12 @@ type Tx = {
   member_id: string | null; transaction_type: string; amount: string; transaction_date: string;
   description: string | null; status: string; wallet_name: string | null; category_name: string | null;
   member_name: string | null;
+  attachments?: { id: string; name: string; mime: string; size: number }[];
 };
 
+const labelType = (v: string) => ({ income: "Pemasukan", expense: "Pengeluaran", transfer: "Transfer", adjustment: "Penyesuaian", reversal: "Pembatalan", allocation: "Alokasi target", allocation_release: "Rilis alokasi" } as Record<string, string>)[v] || v;
+const isAlloc = (v: string) => v === "allocation" || v === "allocation_release";
+const labelStatus = (v: string) => ({ posted: "Tercatat", draft: "Draft", reversed: "Dibatalkan" } as Record<string, string>)[v] || v;
 const EMPTY = {
   transaction_type: "expense",
   amount: "",
@@ -186,6 +190,7 @@ export default function TransactionsPage() {
     try {
       await api(`/transactions/${t.id}/attachments`, { method: "POST", body: fd });
       setMsg("Bukti terunggah: " + file.name);
+      reload();
     } catch (e: any) {
       setErr("Gagal unggah: " + e.message);
     }
@@ -320,30 +325,51 @@ export default function TransactionsPage() {
               <tr key={t.id} className="stagger-item" style={{ ["--i" as any]: i }}>
                 <td className="muted">{t.transaction_date}</td>
                 <td>
-                  <span className={"tag " + t.transaction_type}>{t.transaction_type}</span>
-                  {t.status !== "posted" ? <span className={"tag " + t.status}> {t.status}</span> : null}
+                  <span className={"tag " + t.transaction_type}>{labelType(t.transaction_type)}</span>
+                  {t.status !== "posted" ? <span className={"tag " + t.status}> {labelStatus(t.status)}</span> : null}
                 </td>
                 <td>
                   {t.description || "—"}
                   <div className="muted" style={{ fontSize: 12 }}>
                     {[t.category_name, t.member_name].filter(Boolean).join(" · ")}
                   </div>
+                  {(t.attachments ?? []).length > 0 ? (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {(t.attachments ?? []).map((a) => (
+                        <a key={a.id} href={`/api/attachments/${a.id}`} download target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>
+                          {a.name}
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
                 </td>
                 <td>{t.wallet_name}</td>
-                <td className={"num " + (t.transaction_type === "expense" ? "neg" : t.transaction_type === "income" ? "pos" : "")}>
-                  {money(t.amount)}
+                <td className={"num " + (t.transaction_type === "expense" || t.transaction_type === "allocation" ? "neg" : t.transaction_type === "income" || t.transaction_type === "allocation_release" ? "pos" : "")}>
+                  {t.transaction_type === "allocation" ? "−" : t.transaction_type === "allocation_release" ? "+" : ""}{money(t.amount)}
                 </td>
                 <td className="right">
-                  {t.transaction_type !== "reversal" && t.status !== "reversed" ? (
+                  {t.transaction_type !== "reversal" && !isAlloc(t.transaction_type) && t.status !== "reversed" ? (
                     <button className="ghost small" onClick={() => startEdit(t)}>Ubah</button>
                   ) : null}{" "}
                   {t.status === "posted" ? (
-                    t.transaction_type !== "reversal" ? (
+                    t.transaction_type !== "reversal" && !isAlloc(t.transaction_type) ? (
                       <button className="ghost small" onClick={() => reverse(t)}>Reversal</button>
                     ) : null
                   ) : t.status === "draft" ? (
                     <button className="small" onClick={() => postDraft(t)}>Posting</button>
-                  ) : null}
+                  ) : null}{" "}
+                  <label className="ghost small" style={{ cursor: "pointer" }}>
+                    Bukti
+                    <input
+                      type="file"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) uploadProof(t, f);
+                      }}
+                    />
+                  </label>
                 </td>
               </tr>
             ))}

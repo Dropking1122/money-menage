@@ -3,36 +3,57 @@
 import { useState } from "react";
 import { Shell, useLoad } from "@/components/Shell";
 import { AddButton, Confirm, Modal } from "@/components/Modal";
+import { Donut, short } from "@/components/Charts";
 import { api, money } from "@/lib/api";
 
 type Goal = {
   id: string; name: string; description: string | null; target_amount: string; target_date: string | null;
   owner_member_id: string | null; owner_name: string | null; goal_type: string; status: string; allocated: string;
 };
-type Wallet = { id: string; name: string };
+type Wallet = { id: string; name: string; balance?: string };
 type Member = { id: string; name: string };
 type Alloc = { id: string; wallet_id: string; wallet_name: string; amount: string; status: string };
+
+const emptyForm = { name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" };
 
 export default function GoalsPage() {
   const { data, err, reload } = useLoad<Goal[]>(() => api("/goals"));
   const { data: wallets } = useLoad<Wallet[]>(() => api("/wallets"));
   const { data: members } = useLoad<Member[]>(() => api("/members"));
-  const [form, setForm] = useState({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
-  const [alloc, setAlloc] = useState({ goal_id: "", wallet_id: "", amount: "" });
+  const [form, setForm] = useState(emptyForm);
   const [msg, setMsg] = useState("");
   const [ferr, setFerr] = useState("");
-  const [allocs, setAllocs] = useState<Record<string, Alloc[]>>({});
   const [editId, setEditId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  // satu modal pengaturan per target: tidak ada state alokasi bersama antar-card
+  const [sel, setSel] = useState<Goal | null>(null);
+  const [alloc, setAlloc] = useState({ wallet_id: "", amount: "" });
+  const [allocs, setAllocs] = useState<Alloc[]>([]);
   const [releaseTarget, setReleaseTarget] = useState<{ goal: Goal; id: string } | null>(null);
   const [closeTarget, setCloseTarget] = useState<Goal | null>(null);
 
-  const toggleAllocs = async (id: string) => {
-    if (allocs[id]) return setAllocs((a) => { const n = { ...a }; delete n[id]; return n; });
+  const loadAllocs = async (id: string) => {
     try {
       const r = await api<{ allocations: Alloc[] }>(`/goals/${id}/progress`);
-      setAllocs((a) => ({ ...a, [id]: r.allocations }));
+      setAllocs(r.allocations ?? []);
     } catch (e: any) { setFerr(e.message); }
+  };
+
+  const openGoal = (g: Goal) => {
+    setSel(g);
+    setAlloc({ wallet_id: "", amount: "" });
+    setAllocs([]);
+    setFerr("");
+    setMsg("");
+    loadAllocs(g.id);
+  };
+
+  const refreshSelected = async (id: string) => {
+    const fresh = await api<Goal[]>("/goals");
+    reload();
+    const g = fresh.find((x) => x.id === id) ?? null;
+    setSel(g);
+    if (g) await loadAllocs(id);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -56,7 +77,7 @@ export default function GoalsPage() {
       }
       setEditId(null);
       setFormOpen(false);
-      setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
+      setForm(emptyForm);
       reload();
     } catch (e: any) {
       setFerr(e.message);
@@ -67,11 +88,12 @@ export default function GoalsPage() {
     setEditId(null);
     setFerr("");
     setMsg("");
-    setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" });
+    setForm(emptyForm);
     setFormOpen(true);
   };
 
   const startEdit = (g: Goal) => {
+    setSel(null);
     setFormOpen(true);
     setEditId(g.id);
     setFerr("");
@@ -86,15 +108,16 @@ export default function GoalsPage() {
   };
 
   const allocate = async () => {
+    if (!sel) return;
     setMsg("");
     setFerr("");
     try {
-      await api(`/goals/${alloc.goal_id}/allocate`, {
+      await api(`/goals/${sel.id}/allocate`, {
         json: { wallet_id: alloc.wallet_id, amount: alloc.amount },
       });
+      setAlloc({ wallet_id: "", amount: "" });
       setMsg("Dana dialokasikan ke target.");
-      setAlloc({ ...alloc, amount: "" });
-      reload();
+      await refreshSelected(sel.id);
     } catch (e: any) {
       setFerr(e.message);
     }
@@ -103,18 +126,19 @@ export default function GoalsPage() {
   const release = (g: Goal, id: string) => setReleaseTarget({ goal: g, id });
   const doRelease = async () => {
     if (!releaseTarget) return;
+    const goalId = releaseTarget.goal.id;
     try {
-      await api(`/goals/${releaseTarget.goal.id}/allocations/${releaseTarget.id}/release`, { method: "POST" });
+      await api(`/goals/${goalId}/allocations/${releaseTarget.id}/release`, { method: "POST" });
       setReleaseTarget(null);
       setMsg("Alokasi dikeluarkan; dana kembali tersedia di dompet.");
-      reload();
+      await refreshSelected(goalId);
     } catch (e: any) {
       setReleaseTarget(null);
       setFerr(e.message);
     }
   };
 
-  const close = (g: Goal) => setCloseTarget(g);
+  const close = (g: Goal) => { setSel(null); setCloseTarget(g); };
   const doClose = async () => {
     if (!closeTarget) return;
     try {
@@ -144,21 +168,34 @@ export default function GoalsPage() {
     return ta > 0 ? Math.min(100, Math.round((Number(a) / ta) * 100)) : 0;
   };
 
+  const goals = data ?? [];
+  const active = goals.filter((g) => g.status === "active");
+  const totalAllocated = active.reduce((a, g) => a + Number(g.allocated), 0);
+  const totalTarget = active.reduce((a, g) => a + Number(g.target_amount), 0);
+
   return (
-    <Shell title="Tabungan & Target" subtitle="Alokasikan dana dari dompet ke target; alokasi tidak dihitung sebagai pengeluaran.">
+    <Shell title="Tabungan & Target" subtitle="Alokasikan dana dari dompet ke target: saldo dompet berkurang, total aset tetap, tidak dihitung sebagai pengeluaran.">
       {err ? <p className="err">{err}</p> : null}
       <div className="row" style={{ marginBottom: 12 }}>
         <AddButton label="Target baru" onClick={openAdd} />
-        {msg && !formOpen ? <span className="ok" style={{ margin: 0 }}>{msg}</span> : null}
-        {ferr && !formOpen ? <span className="err" style={{ margin: 0 }}>{ferr}</span> : null}
+        {msg && !formOpen && !sel ? <span className="ok" style={{ margin: 0 }}>{msg}</span> : null}
+        {ferr && !formOpen && !sel ? <span className="err" style={{ margin: 0 }}>{ferr}</span> : null}
       </div>
 
+      {goals.length > 0 ? (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-head"><h2>Alokasi per target</h2><span className="tag posted push">{short(totalAllocated)}</span></div>
+          <Donut rows={goals.map((g) => ({ name: g.name, amount: g.allocated }))} size={126} />
+          <p className="field-hint">Total teralokasi {money(totalAllocated)} dari target {money(totalTarget)}.</p>
+        </div>
+      ) : null}
+
       <div className="grid c2">
-        {(data ?? []).map((g) => (
-          <div key={g.id} className="card">
+        {goals.map((g) => (
+          <button type="button" key={g.id} className="card goal-card" onClick={() => openGoal(g)}>
             <div className="row">
               <h2 style={{ margin: 0 }}>{g.name}</h2>
-              <span className={"tag " + (g.status === "active" ? "posted" : "expense")}>{g.status}</span>
+              <span className={"tag push " + (g.status === "active" ? "posted" : "expense")}>{g.status === "active" ? "aktif" : "selesai"}</span>
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
               {g.description || "Tanpa keterangan"}
@@ -173,39 +210,71 @@ export default function GoalsPage() {
               <span className="push">{pct(g.allocated, g.target_amount)}% dari {money(g.target_amount)}</span>
             </div>
             <div className="row" style={{ marginTop: 10 }}>
-              <select value={alloc.goal_id} onChange={(e) => setAlloc({ ...alloc, goal_id: e.target.value })} style={{ maxWidth: 150 }}>
-                {(data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-              <select value={alloc.wallet_id} onChange={(e) => setAlloc({ ...alloc, wallet_id: e.target.value })} style={{ maxWidth: 150 }}>
-                <option value="">Dompet…</option>
-                {(wallets ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
-              <input value={alloc.amount} onChange={(e) => setAlloc({ ...alloc, amount: e.target.value })} placeholder="Jumlah" inputMode="decimal" style={{ maxWidth: 110 }} />
-              <button className="small" disabled={!alloc.goal_id || !alloc.wallet_id || !alloc.amount} onClick={allocate}>Alokasi</button>
+              <span className="muted" style={{ fontSize: 12.5 }}>{g.status === "active" ? "Ketuk kartu untuk atur alokasi" : "Target selesai"}</span>
             </div>
-            {Number(g.allocated) > 0 || allocs[g.id] ? (
-              <div style={{ marginTop: 10 }}>
-                <button className="ghost small" onClick={() => toggleAllocs(g.id)}>
-                  {allocs[g.id] ? "Tutup alokasi" : "Lihat alokasi"}
-                </button>
-                {(allocs[g.id] ?? []).map((a) => (
-                  <div key={a.id} className="row" style={{ marginTop: 6 }}>
-                    <span className="muted" style={{ fontSize: 13 }}>{a.wallet_name} · {money(a.amount)} · {a.status}</span>
-                    {a.status === "active" ? <button className="ghost small push" onClick={() => release(g, a.id)}>Rilis</button> : null}
+          </button>
+        ))}
+        {goals.length === 0 ? <p className="muted">Belum ada target.</p> : null}
+      </div>
+
+      <Modal open={!!sel} onClose={() => setSel(null)} title={sel ? `Atur alokasi · ${sel.name}` : "Atur alokasi"} subtitle={sel ? `${money(sel.allocated)} teralokasi dari ${money(sel.target_amount)}` : undefined}>
+        {sel ? (
+          <div className="alloc-form">
+            <div className="alloc-progress">
+              <div className="row" style={{ margin: 0 }}>
+                <span className="muted">Progres</span>
+                <b className="push">{pct(sel.allocated, sel.target_amount)}%</b>
+              </div>
+              <div className="bar" style={{ margin: "8px 0 6px" }}>
+                <span style={{ width: pct(sel.allocated, sel.target_amount) + "%" }} />
+              </div>
+              <div className="row" style={{ margin: 0 }}>
+                <span>{money(sel.allocated)} terkumpul</span>
+                <span className="muted push">Target {money(sel.target_amount)}{sel.target_date ? ` · ${sel.target_date}` : ""}</span>
+              </div>
+            </div>
+            <div className="field">
+              <label>Dompet sumber</label>
+              <select value={alloc.wallet_id} onChange={(e) => setAlloc({ ...alloc, wallet_id: e.target.value })}>
+                <option value="">Pilih dompet…</option>
+                {(wallets ?? []).map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}{w.balance != null ? ` · ${money(w.balance)}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>Jumlah alokasi</label>
+              <input value={alloc.amount} onChange={(e) => setAlloc({ ...alloc, amount: e.target.value })} placeholder="contoh 500000" inputMode="decimal" />
+              <p className="field-hint">Dana dikunci dari dompet untuk target ini; tidak tercatat sebagai pengeluaran.</p>
+            </div>
+            <button type="button" className="alloc-submit" disabled={!alloc.wallet_id || !alloc.amount} onClick={allocate}>Alokasikan</button>
+            {allocs.length > 0 ? (
+              <div className="alloc-history">
+                <small className="alloc-label">Riwayat alokasi</small>
+                {allocs.map((a) => (
+                  <div key={a.id} className="alloc-row">
+                    <span>{a.wallet_name}<em>{a.status}</em></span>
+                    <b>{money(a.amount)}</b>
+                    {a.status === "active" ? <button type="button" className="ghost small" onClick={() => release(sel, a.id)}>Rilis</button> : null}
                   </div>
                 ))}
               </div>
-            ) : null}
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="ghost small" onClick={() => startEdit(g)}>Ubah target</button>
-              {g.status === "active" ? (
-                <button className="ghost small" onClick={() => close(g)}>Tandai selesai</button>
+            ) : (
+              <p className="field-hint">Belum ada alokasi pada target ini.</p>
+            )}
+            <div className="alloc-actions">
+              <button type="button" className="ghost" onClick={() => startEdit(sel)}>Ubah target</button>
+              {sel.status === "active" ? (
+                <button type="button" className="ghost" onClick={() => close(sel)}>Tandai selesai</button>
               ) : null}
             </div>
+            {msg ? <p className="ok">{msg}</p> : null}
+            {ferr ? <p className="err">{ferr}</p> : null}
           </div>
-        ))}
-        {(data ?? []).length === 0 ? <p className="muted">Belum ada target.</p> : null}
-      </div>
+        ) : null}
+      </Modal>
 
       <Modal open={formOpen} onClose={() => { setFormOpen(false); setEditId(null); }} title={editId ? "Ubah target" : "Target baru"}>
       <form onSubmit={submit}>
@@ -233,10 +302,10 @@ export default function GoalsPage() {
             <label>Keterangan</label>
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div className="row">
+          <div className="row wide">
             <button type="submit">{editId ? "Simpan perubahan" : "Simpan"}</button>
             {editId ? (
-              <button type="button" className="ghost" onClick={() => { setEditId(null); setFormOpen(false); setForm({ name: "", target_amount: "", target_date: "", owner_member_id: "", description: "" }); }}>Batal</button>
+              <button type="button" className="ghost" onClick={() => { setEditId(null); setFormOpen(false); setForm(emptyForm); }}>Batal</button>
             ) : null}
           </div>
         </div>
