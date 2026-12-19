@@ -510,3 +510,8 @@ Verifikasi (Chromium 390 & 1440):
 - Deploy: nginx live + repo `set_real_ip_from` Cloudflare + `real_ip_header CF-Connecting-IP`; unit repo ReadWritePaths disamakan.
 - Verifikasi: `cargo test` 10/10 ok, `cargo build --release` ok + restart, `pnpm build` ok, `nginx -t` ok, smoke 200 health, header CSP/HSTS ok, label live render `for`+`id`.
 - Catatan: `monero-miner.service` (user-installed) memakan ~2,3 GB RAM dan memblokir `cargo test` (OOM) — dihentikan sementara saat build.
+
+## Audit celah masuk insiden 2026-12-19 (host terkompromi)
+- Entry vector terkonfirmasi dari log HIDS YunJing (`/usr/local/qcloud/YunJing/log/ydservice.2026121*.log`): 14 Des 16:12:32 IP 16.78.219.58 gagal root ×2 lalu `Accepted password for ubuntu` (baris ini dihapus attacker dari auth.log). Ubuntu punya `NOPASSWD:ALL` sudo → root. 14 Des 17:11 `sudo /usr/bin/sh /tmp/.p`; 15 Des 08:10 pasang key `cloud-init@localhost` (SHA256:dBgLFW9t…) + `60-cloud-init-keys.conf`; 17 Des 06:17 wiper (journal/wtmp/auth.log); 18 Des 19:14 miner `xmrig-miner`.
+- Akar masalah: `PasswordAuthentication yes` + `PermitRootLogin yes` (drop-in cloud-init), password ubuntu lemah (hash `$1$` MD5-crypt), sudo NOPASSWD, ufw/fail2ban mati, HIDS block:0.
+- Laporan lengkap: `AUDIT-ENTRY-VECTOR.md`. Artefak quarantine di `/root/quarantine/`. Belum ada yang dihapus total — menunggu persetujuan.
